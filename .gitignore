@@ -1,0 +1,6 @@
+.claude/
+*.lnk
+upload - backup/
+.DS_Store
+Thumbs.db
+node_modules/

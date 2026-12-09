@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#070a13">
+  <title>WebCastleWorld</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="vfx.css">
+</head>
+<body>
+
+  <!-- Orientation Lock (portrait on touch devices only) -->
+  <div id="orientation-lock" class="orientation-lock" aria-hidden="true">
+    <div class="orientation-lock-crest">
+      <img src="metadeta/title-crest.png" alt="" class="orientation-crest-img">
+    </div>
+    <div class="orientation-lock-icon">📱↻</div>
+    <div class="orientation-lock-msg">Please rotate your device</div>
+    <div class="orientation-lock-sub">WebCastleWorld is designed for landscape orientation.</div>
+  </div>
+
+  <!-- Fullscreen toggle (touch devices only) -->
+  <button id="fullscreen-btn" class="fullscreen-btn" type="button" aria-label="Toggle fullscreen">
+    <span class="fs-icon-enter">⛶</span>
+    <span class="fs-icon-exit">×</span>
+  </button>
+
+  <!-- Sound Control (BGM / SE Volume & Mute — Phase 5) -->
+  <div id="audio-control" class="audio-control">
+    <div class="audio-pill">
+      <button id="audio-mute-btn" class="audio-pill-btn audio-mute-btn" type="button" aria-label="ミュート切替" aria-pressed="false" title="ミュート (Mute)">
+        <svg class="audio-ico audio-ico-on" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 9.5v5h4l5 4.2V5.3L8 9.5H4z" fill="currentColor"/>
+          <path d="M16.2 8.4a5.2 5.2 0 0 1 0 7.2M18.8 5.8a8.8 8.8 0 0 1 0 12.4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+        </svg>
+        <svg class="audio-ico audio-ico-off" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 9.5v5h4l5 4.2V5.3L8 9.5H4z" fill="currentColor" opacity="0.6"/>
+          <path d="M16.2 9.2l5.2 5.6M21.4 9.2l-5.2 5.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+      </button>
+      <span class="audio-pill-sep" aria-hidden="true"></span>
+      <button id="audio-panel-btn" class="audio-pill-btn audio-panel-btn" type="button" aria-label="音量設定を開く" aria-expanded="false" aria-controls="audio-popover" title="音量設定 (BGM / SE)">
+        <svg class="audio-ico audio-ico-sliders" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M5 7h14M5 12h14M5 17h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+          <circle cx="9" cy="7" r="2.2" fill="currentColor"/>
+          <circle cx="15" cy="12" r="2.2" fill="currentColor"/>
+          <circle cx="11" cy="17" r="2.2" fill="currentColor"/>
+        </svg>
+      </button>
+    </div>
+
+    <div id="audio-popover" class="audio-popover" role="dialog" aria-label="サウンド設定" aria-hidden="true">
+      <div class="audio-pop-header">
+        <span class="audio-pop-title">✦ SOUND</span>
+        <button id="audio-pop-mute-btn" class="audio-pop-mute" type="button">ACTIVE</button>
+      </div>
+      <div class="audio-pop-row">
+        <div class="audio-pop-label-line">
+          <label for="audio-bgm-slider" class="audio-pop-label">BGM</label>
+          <span id="audio-bgm-val" class="audio-pop-val">45%</span>
+        </div>
+        <input id="audio-bgm-slider" class="audio-slider" type="range" min="0" max="100" step="1" value="45" style="--slider-pct: 45%">
+        <div class="audio-pop-track">♪ Haunted Castle Waltz</div>
+      </div>
+      <div class="audio-pop-row">
+        <div class="audio-pop-label-line">
+          <label for="audio-se-slider" class="audio-pop-label">SE</label>
+          <span id="audio-se-val" class="audio-pop-val">75%</span>
+        </div>
+        <input id="audio-se-slider" class="audio-slider" type="range" min="0" max="100" step="1" value="75" style="--slider-pct: 75%">
+      </div>
+    </div>
+  </div>
+
+  <!-- Title Screen -->
+  <div id="screen-title" class="screen active">
+    <div class="ambient-particles" aria-hidden="true">
+      <span class="mote"></span><span class="mote"></span><span class="mote"></span>
+      <span class="mote"></span><span class="mote"></span><span class="mote"></span>
+      <span class="mote"></span><span class="mote"></span><span class="mote"></span>
+      <span class="mote"></span><span class="mote"></span><span class="mote"></span>
+      <span class="mote"></span><span class="mote"></span>
+    </div>
+    <div class="title-overlay">
+      <div class="title-crest-wrap">
+        <div class="title-crest-halo" aria-hidden="true"></div>
+        <img src="metadeta/title-crest.png" alt="WebCastleWorld Crest" class="title-crest" draggable="false">
+      </div>
+      <div class="title-brand">
+        <div class="title-eyebrow">ARCANE CASTLE CARD BATTLE</div>
+        <h1 class="game-title">WebCastleWorld</h1>
+        <div class="title-ornament-line" aria-hidden="true"><span></span><i>◆</i><span></span></div>
+      </div>
+      <div class="title-cta-wrap">
+        <button id="game-start-btn" class="title-btn arcane-btn-primary">
+          <span class="btn-label">GAME START</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Deck Builder Screen -->
+  <div id="screen-deck" class="screen">
+    <div id="deck-builder" class="deck-builder-container"></div>
+  </div>
+
+  <!-- Game Screen -->
+  <div id="screen-game" class="screen">
+    <div class="game-board" id="game-board" data-active-turn="player">
+
+      <!-- Arcane Arena Frame & Center Magic Circle -->
+      <div class="arena-frame" aria-hidden="true">
+        <span class="arena-corner corner-tl"></span>
+        <span class="arena-corner corner-tr"></span>
+        <span class="arena-corner corner-bl"></span>
+        <span class="arena-corner corner-br"></span>
+      </div>
+      <div class="arena-center-sigil" aria-hidden="true">
+        <div class="arena-duel-ring"></div>
+        <img src="metadeta/arena-crest.png" alt="" class="arena-crest-img" draggable="false">
+      </div>
+
+      <!-- CPU Panel -->
+      <div class="panel cpu-panel" id="cpu-panel">
+        <div class="turn-badge cpu-badge" id="cpu-turn-badge">
+          <span class="turn-badge-gem" aria-hidden="true">◆</span>
+          <span class="turn-badge-text">CPU TURN</span>
+        </div>
+        <div class="panel-left">
+          <div class="stack-pair">
+            <div id="cpu-discard" class="zone stack-zone"></div>
+            <div id="cpu-deck"    class="zone stack-zone"></div>
+          </div>
+          <div id="cpu-hand" class="zone"></div>
+        </div>
+        <div class="panel-center">
+          <div id="cpu-wall" class="zone"></div>
+          <div class="battle-area cpu-battle-area">
+            <span class="battle-label">BATTLE</span>
+            <div id="cpu-battle" class="zone"></div>
+            <div id="cpu-affinity" class="battle-affinity is-empty"></div>
+          </div>
+        </div>
+        <div class="panel-right">
+          <div id="cpu-castle" class="zone"></div>
+        </div>
+      </div>
+
+      <!-- Center bar -->
+      <div class="center-bar">
+        <div class="center-bar-rail" aria-hidden="true"></div>
+        <div class="center-bar-controls">
+          <button id="center-btn"     class="center-btn btn-battle">GO TO BATTLE</button>
+          <button id="center-btn-alt" class="center-btn btn-magia"  style="display:none"></button>
+          <button id="turn-end-btn"   class="center-btn btn-end"    style="display:none">TURN END</button>
+        </div>
+      </div>
+
+      <!-- Player Panel -->
+      <div class="panel player-panel" id="player-panel">
+        <div class="turn-badge player-badge" id="player-turn-badge">
+          <span class="turn-badge-gem" aria-hidden="true">◆</span>
+          <span class="turn-badge-text">YOUR TURN</span>
+        </div>
+        <div class="panel-left">
+          <div id="player-castle" class="zone"></div>
+        </div>
+        <div class="panel-center">
+          <div class="battle-area player-battle-area">
+            <span class="battle-label">BATTLE</span>
+            <div id="player-battle" class="zone"></div>
+            <div id="player-affinity" class="battle-affinity is-empty"></div>
+          </div>
+          <div id="player-wall" class="zone"></div>
+        </div>
+        <div class="panel-right">
+          <div id="player-hand" class="zone"></div>
+          <div class="stack-pair">
+            <div id="player-deck"    class="zone stack-zone"></div>
+            <div id="player-discard" class="zone stack-zone"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Persistent VFX Layers (Canvas 2D Particles + DOM Ghosts/Banners) -->
+      <canvas id="vfx-canvas" class="vfx-canvas" aria-hidden="true"></canvas>
+      <div id="vfx-layer" class="vfx-layer" aria-hidden="true"></div>
+      <div id="vfx-banner-host" class="vfx-banner-host" aria-hidden="true"></div>
+
+    </div>
+  </div>
+
+  <!-- Win Screen -->
+  <div id="screen-win" class="screen">
+    <div class="result-backdrop win-backdrop" aria-hidden="true">
+      <div class="result-halo-ring"></div>
+      <div class="confetti-field">
+        <span></span><span></span><span></span><span></span><span></span><span></span>
+        <span></span><span></span><span></span><span></span><span></span><span></span>
+      </div>
+    </div>
+    <div class="result-container result-win arcane-panel">
+      <div class="result-ribbon win-ribbon">VICTORY</div>
+      <div class="result-portrait-frame win-frame">
+        <img src="metadeta/bear-win.png" alt="win" class="result-img" draggable="false">
+      </div>
+      <div class="result-msg win-msg">Congratulations! You WIN!</div>
+      <div class="score-display">
+        <div class="score-card">
+          <span class="score-label">Round Score</span>
+          <span id="win-score" class="score-value">0</span>
+        </div>
+        <div class="score-card score-card-total">
+          <span class="score-label">Total Score</span>
+          <span id="win-total" class="score-value total-score-value">0</span>
+        </div>
+      </div>
+      <div class="result-btns">
+        <button id="win-next-btn" class="title-btn arcane-btn-primary">NEXT GAME</button>
+        <button id="win-exit-btn" class="title-btn btn-secondary">EXIT</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Lose Screen -->
+  <div id="screen-lose" class="screen">
+    <div class="result-backdrop lose-backdrop" aria-hidden="true">
+      <div class="defeat-mist"></div>
+      <div class="ash-field">
+        <span></span><span></span><span></span><span></span><span></span>
+        <span></span><span></span><span></span><span></span><span></span>
+      </div>
+    </div>
+    <div class="result-container result-lose arcane-panel">
+      <div class="result-ribbon lose-ribbon">DEFEAT</div>
+      <div class="result-portrait-frame lose-frame">
+        <img src="metadeta/bear-lose.png" alt="lose" class="result-img" draggable="false">
+      </div>
+      <div class="result-msg lose-msg">Ohhhhh... You Lose!</div>
+      <div class="score-display">
+        <div class="score-card score-card-total">
+          <span class="score-label">Total Score</span>
+          <span id="lose-total" class="score-value total-score-value">0</span>
+        </div>
+      </div>
+      <div class="result-btns">
+        <button id="lose-exit-btn" class="title-btn arcane-btn-primary">EXIT &amp; VIEW SCORE</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Reward Screen -->
+  <div id="screen-reward" class="screen">
+    <div class="reward-sigil-bg" aria-hidden="true">
+      <img src="metadeta/arena-crest.png" alt="" class="reward-sigil-img" draggable="false">
+    </div>
+    <div class="reward-container arcane-panel">
+      <div class="reward-header">
+        <div class="arcane-eyebrow">VICTORY BLESSING</div>
+        <h2 class="reward-title">Choose Your Reward</h2>
+        <div class="arcane-divider"></div>
+        <p class="reward-subtitle">秘宝を 1 つ選び、次なる戦いに向けてデッキを強化せよ</p>
+      </div>
+      <div id="reward-cards" class="reward-cards-row"></div>
+    </div>
+  </div>
+
+  <!-- History Screen -->
+  <div id="screen-history" class="screen">
+    <div class="history-container arcane-panel">
+      <div class="history-header">
+        <div class="arcane-eyebrow">BATTLE CHRONICLE</div>
+        <h2 class="history-heading">戦績の記録</h2>
+        <div class="arcane-divider"></div>
+      </div>
+      <div class="history-total-display">
+        <span class="history-total-label">TOTAL SCORE</span>
+        <span id="history-total" class="history-total-num">0</span>
+      </div>
+      <div id="history-grid" class="history-grid"></div>
+      <div class="history-btns">
+        <button id="history-share-btn" class="title-btn arcane-btn-primary">SHARE</button>
+        <button id="history-exit-btn" class="title-btn btn-secondary">EXIT</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="bundle.js" defer></script>
+</body>
+</html>

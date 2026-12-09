@@ -1,0 +1,750 @@
+/**
+ * WebCastleWorld — Sound Engine (Phase 5)
+ * ------------------------------------------------------------
+ * - 100% file:// protocol compatible (HTMLAudioElement pool only; zero fetch/XHR).
+ * - Multi-voice SE pool with per-sound gain, cooldown, and subtle pitch variety.
+ * - Scene-aware BGM manager with seamless single-track volume transitions,
+ *   two-channel crossfade support, Autoplay unlock on first gesture,
+ *   Victory/Defeat ducking, and tab-visibility pause/resume.
+ * - Safe fallback: missing or unplayable audio files fail silently without
+ *   throwing errors or disrupting gameplay/VFX.
+ */
+
+import { onUIEvent } from './events.js';
+
+const STORAGE_KEY = 'wcw_audio_settings_v1';
+
+const DEFAULT_BGM_SRC = 'audio/Haunted Castle Waltz.mp3';
+
+/**
+ * Scene BGM manifest.
+ * Uses user-provided "Haunted Castle Waltz.mp3" seamlessly across scenes,
+ * adjusting atmospheric gain per screen and ducking for result fanfares.
+ */
+const BGM_SCENES = {
+  title:   { src: DEFAULT_BGM_SRC, loop: true, gain: 0.72 },
+  deck:    { src: DEFAULT_BGM_SRC, loop: true, gain: 0.72 },
+  battle:  { src: DEFAULT_BGM_SRC, loop: true, gain: 0.92 },
+  win:     { src: DEFAULT_BGM_SRC, loop: true, gain: 0.68, duckTo: 0.30, duckMs: 1700, jingle: 'result_win' },
+  lose:    { src: DEFAULT_BGM_SRC, loop: true, gain: 0.56, duckTo: 0.24, duckMs: 2400, jingle: 'result_lose' },
+  reward:  { src: DEFAULT_BGM_SRC, loop: true, gain: 0.74 },
+  history: { src: DEFAULT_BGM_SRC, loop: true, gain: 0.68 },
+};
+
+/**
+ * SE manifest (Springin' Sound Stock — stored in upload/audio/se/).
+ */
+const SE_MANIFEST = {
+  ui_hover:       { src: 'audio/se/ui_hover.mp3',       gain: 0.22, pool: 3, cooldownMs: 80 },
+  ui_click:       { src: 'audio/se/ui_click.mp3',       gain: 0.50, pool: 4, cooldownMs: 45 },
+  ui_cancel:      { src: 'audio/se/ui_cancel.mp3',      gain: 0.54, pool: 3, cooldownMs: 50 },
+  card_draw:      { src: 'audio/se/card_draw.mp3',      gain: 0.68, pool: 5, cooldownMs: 55, pitchJitter: 0.04 },
+  card_flip:      { src: 'audio/se/card_flip.mp3',      gain: 0.72, pool: 4, cooldownMs: 50 },
+  card_place:     { src: 'audio/se/card_place.mp3',     gain: 0.78, pool: 4, cooldownMs: 50 },
+  card_swap:      { src: 'audio/se/card_swap.mp3',      gain: 0.62, pool: 4, cooldownMs: 55 },
+  card_shuffle:   { src: 'audio/se/card_shuffle.mp3',   gain: 0.64, pool: 2, cooldownMs: 200 },
+  card_destroy:   { src: 'audio/se/card_destroy.mp3',   gain: 0.74, pool: 4, cooldownMs: 65 },
+  castle_release: { src: 'audio/se/castle_release.mp3', gain: 0.76, pool: 4, cooldownMs: 90 },
+  turn_player:    { src: 'audio/se/turn_player.mp3',    gain: 0.64, pool: 2, cooldownMs: 240 },
+  turn_cpu:       { src: 'audio/se/turn_cpu.mp3',       gain: 0.52, pool: 2, cooldownMs: 240 },
+  battle_start:   { src: 'audio/se/battle_start.mp3',   gain: 0.78, pool: 2, cooldownMs: 120 },
+  battle_roll:    { src: 'audio/se/battle_roll.mp3',    gain: 0.60, pool: 2, cooldownMs: 120 },
+  battle_win:     { src: 'audio/se/battle_win.mp3',     gain: 0.84, pool: 2, cooldownMs: 120 },
+  battle_lose:    { src: 'audio/se/battle_lose.mp3',    gain: 0.80, pool: 2, cooldownMs: 120 },
+  battle_draw:    { src: 'audio/se/battle_draw.mp3',    gain: 0.76, pool: 2, cooldownMs: 120 },
+  magia_ready:    { src: 'audio/se/magia_ready.mp3',    gain: 0.68, pool: 2, cooldownMs: 180 },
+  magia_cast:     { src: 'audio/se/magia_cast.mp3',     gain: 0.86, pool: 2, cooldownMs: 180 },
+  magia_bigbang:  { src: 'audio/se/magia_bigbang.mp3',  gain: 0.94, pool: 2, cooldownMs: 260 },
+  result_win:     { src: 'audio/se/result_win.mp3',     gain: 0.78, pool: 2, cooldownMs: 300 },
+  result_lose:    { src: 'audio/se/result_lose.mp3',    gain: 0.78, pool: 2, cooldownMs: 300 },
+};
+
+function clamp01(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(0, Math.min(1, n));
+}
+
+function loadSettings() {
+  const defaults = { bgmVolume: 0.45, seVolume: 0.75, muted: false };
+  try {
+    const raw = window.localStorage?.getItem(STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw);
+    return {
+      bgmVolume: parsed.bgmVolume !== undefined ? clamp01(parsed.bgmVolume) : defaults.bgmVolume,
+      seVolume:  parsed.seVolume  !== undefined ? clamp01(parsed.seVolume)  : defaults.seVolume,
+      muted:     Boolean(parsed.muted),
+    };
+  } catch (_) {
+    return defaults;
+  }
+}
+
+function saveSettings(state) {
+  try {
+    window.localStorage?.setItem(STORAGE_KEY, JSON.stringify({
+      bgmVolume: state.bgmVolume,
+      seVolume:  state.seVolume,
+      muted:     state.muted,
+    }));
+  } catch (_) {
+    // Ignore storage errors (e.g., restricted file:// origins or private mode)
+  }
+}
+
+// ── Engine internal state ────────────────────────────────────────────────
+
+const settings = loadSettings();
+const brokenSrcs = new Set();
+const sePools = new Map();       // key -> { voices: HTMLAudioElement[], cursor: number }
+const seLastPlayed = new Map();  // key -> timestamp ms
+const scheduledTimers = new Set();
+const battleTimers = new Set();
+
+let initialized = false;
+let unlocked = false;
+let currentScene = 'title';
+let currentSceneGain = BGM_SCENES.title.gain;
+let duckMultiplier = 1.0;
+let duckTimer = null;
+
+// Two BGM channels for clean crossfade if tracks differ
+let activeBgm = null;      // { audio, src, gainScale }
+let bgmFadeRaf = null;
+let lastHoverEl = null;
+
+const stateListeners = new Set();
+
+function notifyAudioUI() {
+  const snapshot = getAudioState();
+  for (const fn of stateListeners) {
+    try { fn(snapshot); } catch (_) { /* ignore */ }
+  }
+}
+
+function scheduleSound(fn, delayMs, isBattle = false) {
+  const tid = setTimeout(() => {
+    scheduledTimers.delete(tid);
+    battleTimers.delete(tid);
+    try { fn(); } catch (_) { /* ignore */ }
+  }, Math.max(0, delayMs));
+  scheduledTimers.add(tid);
+  if (isBattle) battleTimers.add(tid);
+  return tid;
+}
+
+function clearBattleSoundTimers() {
+  for (const tid of battleTimers) {
+    clearTimeout(tid);
+    scheduledTimers.delete(tid);
+  }
+  battleTimers.clear();
+}
+
+function clearAllSoundTimers() {
+  for (const tid of scheduledTimers) {
+    clearTimeout(tid);
+  }
+  scheduledTimers.clear();
+  battleTimers.clear();
+  if (duckTimer) {
+    clearTimeout(duckTimer);
+    duckTimer = null;
+  }
+}
+
+function createAudioElement(src, loop = false) {
+  const audio = new Audio();
+  audio.preload = 'auto';
+  audio.loop = loop;
+  audio.addEventListener('error', () => {
+    brokenSrcs.add(src);
+  });
+  audio.src = src;
+  return audio;
+}
+
+function computeTargetBgmVolume() {
+  if (settings.muted || !unlocked || document.hidden) return 0;
+  return clamp01(settings.bgmVolume * currentSceneGain * duckMultiplier);
+}
+
+function cancelBgmFade() {
+  if (bgmFadeRaf !== null) {
+    cancelAnimationFrame(bgmFadeRaf);
+    bgmFadeRaf = null;
+  }
+}
+
+function rampBgmVolume(targetVol, durationMs = 450, onDone = null) {
+  cancelBgmFade();
+  if (!activeBgm?.audio) {
+    if (onDone) onDone();
+    return;
+  }
+  const audio = activeBgm.audio;
+  const startVol = clamp01(audio.volume);
+  const endVol = clamp01(targetVol);
+
+  if (durationMs <= 16 || Math.abs(endVol - startVol) < 0.004) {
+    audio.volume = endVol;
+    if (onDone) onDone();
+    return;
+  }
+
+  const startTs = performance.now();
+  const step = (ts) => {
+    if (!activeBgm || activeBgm.audio !== audio) {
+      bgmFadeRaf = null;
+      return;
+    }
+    const t = Math.min(1, (ts - startTs) / durationMs);
+    // Smooth ease-in-out
+    const eased = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+    audio.volume = clamp01(startVol + (endVol - startVol) * eased);
+    if (t < 1) {
+      bgmFadeRaf = requestAnimationFrame(step);
+    } else {
+      bgmFadeRaf = null;
+      audio.volume = endVol;
+      if (onDone) onDone();
+    }
+  };
+  bgmFadeRaf = requestAnimationFrame(step);
+}
+
+function startOrUpdateBgm(fadeMs = 500) {
+  const cfg = BGM_SCENES[currentScene] || BGM_SCENES.title;
+  currentSceneGain = cfg.gain ?? 0.75;
+
+  if (!unlocked || brokenSrcs.has(cfg.src)) return;
+
+  if (settings.muted || settings.bgmVolume <= 0.001 || document.hidden) {
+    if (activeBgm?.audio && !activeBgm.audio.paused) {
+      rampBgmVolume(0, 180, () => {
+        if (activeBgm?.audio && (settings.muted || settings.bgmVolume <= 0.001 || document.hidden)) {
+          try { activeBgm.audio.pause(); } catch (_) { /* ignore */ }
+        }
+      });
+    }
+    return;
+  }
+
+  const targetVol = computeTargetBgmVolume();
+
+  // Same track already loaded → smoothly adjust volume without restarting
+  if (activeBgm && activeBgm.src === cfg.src) {
+    activeBgm.audio.loop = cfg.loop !== false;
+    if (activeBgm.audio.paused) {
+      activeBgm.audio.volume = 0;
+      const p = activeBgm.audio.play();
+      if (p && typeof p.then === 'function') {
+        p.then(() => rampBgmVolume(targetVol, fadeMs)).catch(() => {});
+      } else {
+        rampBgmVolume(targetVol, fadeMs);
+      }
+    } else {
+      rampBgmVolume(targetVol, fadeMs);
+    }
+    return;
+  }
+
+  // Switching to a different track → fade out old, fade in new
+  const oldBgm = activeBgm;
+  if (oldBgm?.audio) {
+    const oldAudio = oldBgm.audio;
+    const oldStart = clamp01(oldAudio.volume);
+    const fadeStart = performance.now();
+    const fadeOutStep = (ts) => {
+      const t = Math.min(1, (ts - fadeStart) / 360);
+      oldAudio.volume = clamp01(oldStart * (1 - t));
+      if (t < 1) requestAnimationFrame(fadeOutStep);
+      else {
+        try { oldAudio.pause(); oldAudio.currentTime = 0; } catch (_) { /* ignore */ }
+      }
+    };
+    requestAnimationFrame(fadeOutStep);
+  }
+
+  const nextAudio = createAudioElement(cfg.src, cfg.loop !== false);
+  nextAudio.volume = 0;
+  activeBgm = { audio: nextAudio, src: cfg.src };
+
+  const playPromise = nextAudio.play();
+  if (playPromise && typeof playPromise.then === 'function') {
+    playPromise.then(() => {
+      if (activeBgm?.audio === nextAudio) {
+        rampBgmVolume(targetVol, fadeMs);
+      }
+    }).catch(() => {
+      // Autoplay blocked or file unavailable; will retry on next user gesture
+    });
+  } else {
+    rampBgmVolume(targetVol, fadeMs);
+  }
+}
+
+function triggerBgmDuck(duckTo, holdMs) {
+  if (duckTimer) {
+    clearTimeout(duckTimer);
+    duckTimer = null;
+  }
+  const baseGain = currentSceneGain || 0.7;
+  duckMultiplier = clamp01(duckTo / Math.max(0.05, baseGain));
+  if (unlocked && !settings.muted && activeBgm?.audio && !activeBgm.audio.paused) {
+    rampBgmVolume(computeTargetBgmVolume(), 220);
+  }
+  duckTimer = setTimeout(() => {
+    duckTimer = null;
+    duckMultiplier = 1.0;
+    if (unlocked && !settings.muted && activeBgm?.audio && !activeBgm.audio.paused) {
+      rampBgmVolume(computeTargetBgmVolume(), 650);
+    }
+  }, holdMs);
+}
+
+// ── Public SE / BGM API ──────────────────────────────────────────────────
+
+/**
+ * Play a named sound effect from SE_MANIFEST.
+ * Never throws; safely skips if muted, cooled down, or missing.
+ */
+export function playSE(key, opts = {}) {
+  const def = SE_MANIFEST[key];
+  if (!def) return false;
+  if (settings.muted || settings.seVolume <= 0.001) return false;
+  if (brokenSrcs.has(def.src)) return false;
+
+  const now = performance.now();
+  const cooldown = opts.cooldownMs ?? def.cooldownMs ?? 45;
+  const last = seLastPlayed.get(key) || 0;
+  if (!opts.ignoreCooldown && now - last < cooldown) return false;
+  seLastPlayed.set(key, now);
+
+  let poolObj = sePools.get(key);
+  if (!poolObj) {
+    poolObj = { voices: [], cursor: 0 };
+    sePools.set(key, poolObj);
+  }
+
+  // Pick a free voice, grow pool up to def.pool, or round-robin steal oldest
+  let voice = poolObj.voices.find(a => a.paused || a.ended);
+  if (!voice) {
+    if (poolObj.voices.length < (def.pool || 3)) {
+      voice = createAudioElement(def.src, false);
+      poolObj.voices.push(voice);
+    } else {
+      voice = poolObj.voices[poolObj.cursor % poolObj.voices.length];
+      poolObj.cursor = (poolObj.cursor + 1) % poolObj.voices.length;
+    }
+  }
+
+  const volumeScale = opts.volume !== undefined ? clamp01(opts.volume) : 1;
+  voice.volume = clamp01(settings.seVolume * (def.gain ?? 0.7) * volumeScale);
+
+  if (def.pitchJitter) {
+    const jitter = (Math.random() * 2 - 1) * def.pitchJitter;
+    try { voice.playbackRate = 1 + jitter; } catch (_) { /* ignore */ }
+  } else {
+    try { voice.playbackRate = 1; } catch (_) { /* ignore */ }
+  }
+
+  try {
+    voice.currentTime = 0;
+  } catch (_) {
+    // Ignore if metadata not loaded yet
+  }
+
+  const p = voice.play();
+  if (p && typeof p.catch === 'function') {
+    p.catch(() => {
+      // Autoplay restriction or decode issue — fail silently
+    });
+  }
+  return true;
+}
+
+/**
+ * Switch current BGM scene ('title' | 'deck' | 'battle' | 'win' | 'lose' | 'reward' | 'history').
+ */
+export function setBgmScene(scene) {
+  if (!BGM_SCENES[scene]) return;
+  const prevScene = currentScene;
+  currentScene = scene;
+
+  const cfg = BGM_SCENES[scene];
+  if (cfg.jingle && scene !== prevScene) {
+    if (cfg.duckTo && cfg.duckMs) {
+      triggerBgmDuck(cfg.duckTo, cfg.duckMs);
+    }
+    playSE(cfg.jingle, { ignoreCooldown: true });
+  } else {
+    if (duckTimer) {
+      clearTimeout(duckTimer);
+      duckTimer = null;
+    }
+    duckMultiplier = 1.0;
+  }
+
+  startOrUpdateBgm(480);
+  notifyAudioUI();
+}
+
+export function setBgmVolume(value) {
+  settings.bgmVolume = clamp01(value);
+  if (settings.bgmVolume > 0 && settings.muted) {
+    settings.muted = false;
+  }
+  saveSettings(settings);
+  if (unlocked) {
+    startOrUpdateBgm(120);
+  }
+  notifyAudioUI();
+}
+
+export function setSeVolume(value) {
+  settings.seVolume = clamp01(value);
+  if (settings.seVolume > 0 && settings.muted) {
+    settings.muted = false;
+  }
+  saveSettings(settings);
+  notifyAudioUI();
+}
+
+export function toggleMute() {
+  settings.muted = !settings.muted;
+  saveSettings(settings);
+  if (unlocked) {
+    startOrUpdateBgm(180);
+  }
+  if (!settings.muted) {
+    playSE('ui_click', { ignoreCooldown: true, volume: 0.7 });
+  }
+  notifyAudioUI();
+  return settings.muted;
+}
+
+export function getAudioState() {
+  return {
+    bgmVolume: settings.bgmVolume,
+    seVolume:  settings.seVolume,
+    muted:     settings.muted,
+    unlocked,
+    scene:     currentScene,
+    bgmPlaying: Boolean(activeBgm?.audio && !activeBgm.audio.paused && !settings.muted),
+    brokenCount: brokenSrcs.size,
+  };
+}
+
+export function onAudioStateChange(fn) {
+  if (typeof fn !== 'function') return () => {};
+  stateListeners.add(fn);
+  fn(getAudioState());
+  return () => stateListeners.delete(fn);
+}
+
+// ── UI Event Bus Subscriptions (Game Actions / Battle / MAGIA) ──────────
+
+function bindGameEvents() {
+  onUIEvent('turn:start', ({ side }) => {
+    playSE(side === 'player' ? 'turn_player' : 'turn_cpu');
+  });
+
+  onUIEvent('card:draw', ({ cards, reshuffled }) => {
+    if (reshuffled) {
+      playSE('card_shuffle');
+    }
+    const count = Math.min(3, cards?.length || 1);
+    for (let i = 0; i < count; i++) {
+      scheduleSound(() => playSE('card_draw', { ignoreCooldown: i > 0 }), i * 95);
+    }
+  });
+
+  onUIEvent('card:flip', () => {
+    playSE('card_flip');
+  });
+
+  onUIEvent('card:place', ({ replacedCard }) => {
+    playSE('card_place');
+    if (replacedCard) {
+      scheduleSound(() => playSE('card_destroy'), 55);
+    }
+  });
+
+  onUIEvent('card:swap', () => {
+    playSE('card_swap');
+  });
+
+  onUIEvent('card:destroy', () => {
+    playSE('card_destroy');
+  });
+
+  onUIEvent('castle:release', () => {
+    playSE('castle_release');
+  });
+
+  onUIEvent('battle:clash', (payload) => {
+    clearBattleSoundTimers();
+    const isCpu = payload?.initiator === 'cpu';
+    const tImpact   = isCpu ? 280 : 315;
+    const tRollLock = isCpu ? 690 : 760;
+    const tOutcome  = tRollLock + 95;
+    const tRelease  = tRollLock + 230;
+
+    // Lunge swoosh at start
+    playSE('card_swap', { volume: 0.7 });
+
+    // Clash impact
+    scheduleSound(() => playSE('battle_start'), tImpact, true);
+
+    // Slot roll lock chime
+    scheduleSound(() => playSE('battle_roll'), tRollLock, true);
+
+    // Win / Lose / Draw impact
+    scheduleSound(() => {
+      if (payload?.outcome === 'player') playSE('battle_win');
+      else if (payload?.outcome === 'cpu') playSE('battle_lose');
+      else playSE('battle_draw');
+    }, tOutcome, true);
+
+    // Victory castle release sparkle
+    if (payload?.releaseInfo) {
+      scheduleSound(() => playSE('castle_release'), tRelease, true);
+    }
+  });
+
+  onUIEvent('battle:clear', () => {
+    clearBattleSoundTimers();
+  });
+
+  onUIEvent('magia:ready', () => {
+    playSE('magia_ready');
+  });
+
+  onUIEvent('magia:cast', ({ def }) => {
+    const id = def?.id;
+    if (id === 'five_card') {
+      playSE('magia_bigbang');
+      scheduleSound(() => playSE('castle_release'), 440);
+      return;
+    }
+
+    playSE('magia_cast');
+    if (id === 'one_pair') {
+      scheduleSound(() => playSE('card_draw'), 320);
+    } else if (id === 'two_pair') {
+      scheduleSound(() => playSE('card_destroy'), 340);
+    } else if (id === 'three_card') {
+      scheduleSound(() => playSE('card_flip'), 350);
+    } else if (id === 'straight') {
+      scheduleSound(() => playSE('card_swap'), 260);
+      scheduleSound(() => playSE('card_destroy'), 420);
+    } else if (id === 'full_house') {
+      scheduleSound(() => playSE('card_swap'), 360);
+    } else if (id === 'four_card') {
+      scheduleSound(() => playSE('card_place'), 400);
+    }
+  });
+
+  onUIEvent('vfx:reset', () => {
+    clearAllSoundTimers();
+  });
+}
+
+// ── Global UI Interaction Sound Delegation (Hover / Click / Cancel) ─────
+
+const HOVER_SELECTOR = [
+  '.title-btn',
+  '.start-btn.active',
+  '.center-btn:not(.btn-waiting)',
+  '.deck-btn:not(:disabled)',
+  '.reward-card',
+  '.action-overlay button',
+  '.audio-pill-btn',
+  '#player-hand .card',
+].join(', ');
+
+const CLICK_SELECTOR = [
+  '.title-btn',
+  '.start-btn.active',
+  '.deck-btn:not(:disabled)',
+  '.reward-card',
+  '.action-overlay button',
+  '.center-btn:not(.btn-waiting)',
+  '#fullscreen-btn',
+  '.audio-panel-btn',
+].join(', ');
+
+function bindGlobalUiSounds() {
+  // Subtle desktop hover tick (mouse only, never fires on touch)
+  document.addEventListener('pointerover', (e) => {
+    if (e.pointerType !== 'mouse') return;
+    const target = e.target?.closest?.(HOVER_SELECTOR);
+    if (!target) {
+      lastHoverEl = null;
+      return;
+    }
+    if (target === lastHoverEl) return;
+    lastHoverEl = target;
+    playSE('ui_hover');
+  }, { passive: true });
+
+  document.addEventListener('click', (e) => {
+    const target = e.target?.closest?.(CLICK_SELECTOR);
+    if (!target) return;
+    // Mute button manages its own sound feedback
+    if (target.id === 'audio-mute-btn') return;
+
+    const label = (target.textContent || '').trim().toLowerCase();
+    const isCancel =
+      label === 'cancel' ||
+      label.includes('キャンセル') ||
+      target.classList.contains('btn-secondary') ||
+      target.id === 'win-exit-btn' ||
+      target.id === 'history-exit-btn';
+
+    if (isCancel) {
+      playSE('ui_cancel');
+    } else {
+      playSE('ui_click');
+    }
+  }, { capture: true, passive: true });
+}
+
+// ── Autoplay Unlock & Tab Visibility ─────────────────────────────────────
+
+function unlockAudio() {
+  if (unlocked) return;
+  unlocked = true;
+  startOrUpdateBgm(650);
+  notifyAudioUI();
+}
+
+function bindUnlockAndVisibility() {
+  const onGesture = () => {
+    unlockAudio();
+    window.removeEventListener('pointerdown', onGesture, true);
+    window.removeEventListener('keydown', onGesture, true);
+    window.removeEventListener('touchstart', onGesture, true);
+  };
+  window.addEventListener('pointerdown', onGesture, { capture: true, passive: true });
+  window.addEventListener('keydown', onGesture, { capture: true, passive: true });
+  window.addEventListener('touchstart', onGesture, { capture: true, passive: true });
+
+  document.addEventListener('visibilitychange', () => {
+    if (!unlocked || !activeBgm?.audio) return;
+    if (document.hidden) {
+      try { activeBgm.audio.pause(); } catch (_) { /* ignore */ }
+    } else if (!settings.muted && settings.bgmVolume > 0.001) {
+      startOrUpdateBgm(350);
+    }
+  });
+}
+
+// ── Floating Audio Control UI Wiring ────────────────────────────────────
+
+function bindAudioControlUI() {
+  const root = document.getElementById('audio-control');
+  const muteBtn = document.getElementById('audio-mute-btn');
+  const panelBtn = document.getElementById('audio-panel-btn');
+  const popover = document.getElementById('audio-popover');
+  const bgmSlider = document.getElementById('audio-bgm-slider');
+  const seSlider = document.getElementById('audio-se-slider');
+  const bgmVal = document.getElementById('audio-bgm-val');
+  const seVal = document.getElementById('audio-se-val');
+  const popMuteBtn = document.getElementById('audio-pop-mute-btn');
+
+  if (!root || !muteBtn || !panelBtn || !popover) return;
+
+  const setOpen = (open) => {
+    root.classList.toggle('is-open', open);
+    panelBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    popover.setAttribute('aria-hidden', open ? 'false' : 'true');
+  };
+
+  muteBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    unlockAudio();
+    toggleMute();
+  });
+
+  if (popMuteBtn) {
+    popMuteBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      unlockAudio();
+      toggleMute();
+    });
+  }
+
+  panelBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    unlockAudio();
+    setOpen(!root.classList.contains('is-open'));
+  });
+
+  popover.addEventListener('click', (e) => e.stopPropagation());
+
+  document.addEventListener('click', (e) => {
+    if (!root.contains(e.target) && root.classList.contains('is-open')) {
+      setOpen(false);
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && root.classList.contains('is-open')) {
+      setOpen(false);
+    }
+  });
+
+  if (bgmSlider) {
+    bgmSlider.addEventListener('input', () => {
+      unlockAudio();
+      setBgmVolume(Number(bgmSlider.value) / 100);
+    });
+  }
+
+  if (seSlider) {
+    seSlider.addEventListener('input', () => {
+      unlockAudio();
+      setSeVolume(Number(seSlider.value) / 100);
+    });
+    seSlider.addEventListener('change', () => {
+      playSE('ui_click', { ignoreCooldown: true });
+    });
+  }
+
+  onAudioStateChange((st) => {
+    const bgmPct = Math.round(st.bgmVolume * 100);
+    const sePct  = Math.round(st.seVolume * 100);
+    root.classList.toggle('is-muted', st.muted);
+    muteBtn.setAttribute('aria-pressed', st.muted ? 'true' : 'false');
+    muteBtn.title = st.muted ? 'ミュート解除 (Unmute)' : 'ミュート (Mute)';
+
+    if (bgmSlider) {
+      bgmSlider.value = String(bgmPct);
+      bgmSlider.style.setProperty('--slider-pct', `${bgmPct}%`);
+    }
+    if (seSlider) {
+      seSlider.value = String(sePct);
+      seSlider.style.setProperty('--slider-pct', `${sePct}%`);
+    }
+    if (bgmVal) bgmVal.textContent = `${bgmPct}%`;
+    if (seVal)  seVal.textContent  = `${sePct}%`;
+    if (popMuteBtn) {
+      popMuteBtn.textContent = st.muted ? 'MUTED' : 'ACTIVE';
+      popMuteBtn.classList.toggle('is-muted', st.muted);
+    }
+  });
+}
+
+// ── Public Init ──────────────────────────────────────────────────────────
+
+export function initSoundSystem() {
+  if (initialized) return;
+  initialized = true;
+  bindGameEvents();
+  bindGlobalUiSounds();
+  bindUnlockAndVisibility();
+  bindAudioControlUI();
+}

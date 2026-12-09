@@ -1,0 +1,1199 @@
+import { GameState, ELEMENTS } from './game/state.js';
+import { SessionState } from './game/session.js';
+import { renderDeckBuilder } from './game/deck.js';
+import { startPlayerTurn, endPlayerTurn, completeBattleFill, setRenderCallback } from './game/turn.js';
+import { canAct, action31, action31Battle, action32, action33, reorderHand, reorderWall } from './game/actions.js';
+import { resolveBattle } from './game/battle.js';
+import { checkMagia, checkMagiaOptions, canAffordMagia, isMagiaBlocked, executeMagia } from './game/magia.js';
+import { enhanceDeckBuilder, getElementEmblemPath } from './ui/outgame.js';
+import {
+  getBattleAffinityPreview,
+  renderAffinityBadge,
+  createCastleHeader,
+  renderStackPile,
+  initCardHoverTilt,
+} from './ui/board.js';
+import { initVfxEngine } from './ui/vfx.js';
+import { initMagiaVfx, updateMagiaSelectionUI } from './ui/magia-vfx.js';
+import {
+  resetBoardTracker,
+  capturePreRender,
+  emitPostRenderDiff,
+  setPendingMagiaCast,
+} from './ui/vfx-bridge.js';
+import { initSoundSystem, setBgmScene } from './ui/sound.js';
+
+initSoundSystem();
+
+setRenderCallback(() => renderBoard());
+
+function canFillBattle() {
+  return GameState.turn === 'player'
+    && GameState.phase === 'action'
+    && GameState.actionUsed
+    && !GameState.player.battle
+    && !GameState.pendingBattleResult;
+}
+
+// ── Drag state ────────────────────────────────────────────────────
+let dragState = null; // { source:'hand'|'wall'|'battle', index:number }
+
+// ── Tap-to-select state (Phase 7-B click-and-swap) ────────────────
+// Mirrors dragState semantically: tap a source card to set, tap a
+// valid target to execute the same handler that drag-and-drop calls.
+let selectionState = null; // { source:'hand'|'wall'|'battle', index:number }
+
+function clearSelection() {
+  selectionState = null;
+  document.querySelectorAll('.tap-selected').forEach(el => el.classList.remove('tap-selected'));
+}
+
+function setSelection(source, index) {
+  clearSelection();
+  // Starting a new tap-selection cancels any open overlay (parity with the
+  // pre-Phase 7-B behavior where clicking on hand closed overlays via the
+  // document click handler).
+  clearOverlays();
+  selectionState = { source, index };
+  // Highlight the source element
+  let el = null;
+  if (source === 'hand') {
+    el = document.querySelector(`#player-hand .card[data-source="hand"][data-index="${index}"]`);
+  } else if (source === 'wall') {
+    el = document.querySelector(`#player-wall .wall-slot[data-slot-index="${index}"]`);
+  } else if (source === 'battle') {
+    el = document.querySelector('#player-battle .card[data-source="battle"]');
+  }
+  if (el) el.classList.add('tap-selected');
+}
+
+// ── MAGIA selection state ─────────────────────────────────────────
+let magiaSelected   = new Set(); // wall slot indices selected for MAGIA combo
+let magiaTargetMode = null;      // { def: MAGIA_DEF } | null
+
+// ── Battle result auto-advance timer ──────────────────────────────
+// Player-initiated battles show You Win/Loose/Draw; auto-advance after ~2s
+// (user can still click the button to skip the wait).
+let battleResultTimer = null;
+const BATTLE_RESULT_AUTO_MS = 2000;
+
+function canSelectMagia() {
+  return GameState.turn === 'player'
+    && GameState.phase === 'action'
+    && GameState.magiaUsedThisTurn === null
+    && magiaTargetMode === null; // ターゲット選択中は wall 選択不可
+}
+
+// 役ごとの有効ターゲット判定
+function isValidTarget(def, card, location) {
+  if (def.id === 'two_pair')   return true;               // wall/battle どちらでも
+  if (def.id === 'three_card') return card.faceUp;        // 表向きのみ
+  if (def.id === 'full_house') return location === 'wall'; // wall カードのみ（battle と交換）
+  return false;
+}
+
+function getTargetActionTag(def) {
+  if (!def) return 'TARGET';
+  if (def.id === 'two_pair') return 'DESTROY';
+  if (def.id === 'three_card') return 'SEAL';
+  if (def.id === 'full_house') return 'SWAP';
+  return 'TARGET';
+}
+
+function buildTargetReticleMarkup(def) {
+  const tag = getTargetActionTag(def);
+  return (
+    '<span class="target-reticle" aria-hidden="true">' +
+      '<span class="target-reticle-ring-inner"></span>' +
+      '<span class="target-bracket tb-tl"></span>' +
+      '<span class="target-bracket tb-tr"></span>' +
+      '<span class="target-bracket tb-bl"></span>' +
+      '<span class="target-bracket tb-br"></span>' +
+    '</span>' +
+    `<span class="target-action-tag">${tag}</span>`
+  );
+}
+
+function onMagiaTargetSelected(card) {
+  const def = magiaTargetMode.def;
+  const selectedWallIndices = [...magiaSelected].sort((a, b) => a - b);
+  const selectedCards = selectedWallIndices.map(i => GameState.player.wall[i]).filter(Boolean);
+  setPendingMagiaCast({ side: 'player', def, selectedWallIndices, selectedCards });
+  executeMagia(def, card);
+  magiaTargetMode = null;
+  clearMagiaSelection();
+  endPlayerTurn();
+}
+
+function getMagiaFromSelected() {
+  if (magiaSelected.size === 0) return null;
+  const cards = [...magiaSelected].map(i => GameState.player.wall[i]).filter(Boolean);
+  return checkMagia(cards);
+}
+
+function getMagiaOptionsFromSelected() {
+  if (magiaSelected.size === 0) return [];
+  const cards = [...magiaSelected].map(i => GameState.player.wall[i]).filter(Boolean);
+  return checkMagiaOptions(cards);
+}
+
+// MAGIAボタン1つ分の状態をセット。compact=true で小さいパディングを適用。
+function setupMagiaBtn(btnEl, def, compact = false) {
+  const base    = compact ? 'center-btn center-btn-compact' : 'center-btn';
+  const blocked   = isMagiaBlocked(def);
+  const canAfford = canAffordMagia(def);
+  const costStr   = def.handCost === null
+    ? `All hand (${GameState.player.hand.length})`
+    : `${def.handCost} card${def.handCost !== 1 ? 's' : ''}`;
+  const sub = s => `<span class="btn-sub">${s}</span>`;
+
+  if (blocked) {
+    btnEl.innerHTML = `<span class="btn-main-text">${def.btnLabel}</span>` + sub('Already used last turn');
+    btnEl.className = `${base} btn-waiting`;
+    btnEl.onclick = null;
+  } else if (!canAfford) {
+    const need = def.handCost === null ? 'at least 1' : def.handCost;
+    btnEl.innerHTML = `<span class="btn-main-text">${def.btnLabel}</span>` + sub(`Not Enough Hand (need ${need})`);
+    btnEl.className = `${base} btn-waiting`;
+    btnEl.onclick = null;
+  } else if (def.needsTarget) {
+    btnEl.innerHTML = `<span class="btn-main-text">${def.btnLabel}</span>` + sub(`Cost: discard ${costStr} — クリックでターゲット選択`);
+    btnEl.className = `${base} btn-magia`;
+    btnEl.onclick = () => { magiaTargetMode = { def }; renderBoard(); };
+  } else {
+    btnEl.innerHTML = `<span class="btn-main-text">${def.btnLabel}</span>` + sub(`Cost: discard ${costStr}`);
+    btnEl.className = `${base} btn-magia`;
+    btnEl.onclick = () => {
+      const selectedWallIndices = [...magiaSelected].sort((a, b) => a - b);
+      const selectedCards = selectedWallIndices.map(i => GameState.player.wall[i]).filter(Boolean);
+      setPendingMagiaCast({ side: 'player', def, selectedWallIndices, selectedCards });
+      executeMagia(def);
+      clearMagiaSelection();
+      endPlayerTurn();
+    };
+  }
+}
+
+// 5カード光/闇など、役が成立しない理由をユーザーに伝えるヒント
+function getMagiaInvalidHint() {
+  if (magiaSelected.size !== 5) return null;
+  const cards = [...magiaSelected]
+    .map(i => GameState.player.wall[i])
+    .filter(c => c && c.faceUp);
+  if (cards.length !== 5) return null;
+  const elem = cards[0].element;
+  if ((elem === 'light' || elem === 'dark') && cards.every(c => c.element === elem)) {
+    const label = elem === 'light' ? '光' : '闇';
+    return `<span class="btn-main-text">5カード — ${label}属性は使用不可</span><span class="btn-sub">fire / water / plant のみ有効</span>`;
+  }
+  return null;
+}
+
+function clearMagiaSelection() {
+  magiaSelected.clear();
+}
+
+// ── Screen switching ──────────────────────────────────────────────
+const SCREEN_BGM_MAP = {
+  'screen-title':   'title',
+  'screen-deck':    'deck',
+  'screen-game':    'battle',
+  'screen-win':     'win',
+  'screen-lose':    'lose',
+  'screen-reward':  'reward',
+  'screen-history': 'history',
+};
+
+function showScreen(id) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+  const scene = SCREEN_BGM_MAP[id];
+  if (scene) setBgmScene(scene);
+}
+
+document.getElementById('game-start-btn').addEventListener('click', () => {
+  SessionState.reset();
+  goToDeckBuilder();
+});
+
+function goToDeckBuilder() {
+  GameState.deckCounts    = { fire: 5, water: 5, plant: 5, light: 5, dark: 5 };
+  GameState.deckLv2Counts = { fire: 0, water: 0, plant: 0 };
+  showScreen('screen-deck');
+  renderDeckBuilder(GameState.deckCounts, GameState.deckLv2Counts, startGame);
+  enhanceDeckBuilder();
+}
+
+let interactionsInitialized = false;
+
+function startGame() {
+  const cpuCounts = { fire: 6, water: 6, plant: 6, light: 6, dark: 6 };
+  GameState.init(GameState.deckCounts, cpuCounts, GameState.deckLv2Counts);
+  showScreen('screen-game');
+  if (!interactionsInitialized) {
+    initPlayerInteractions();
+    interactionsInitialized = true;
+  }
+  initVfxEngine(document.getElementById('game-board'));
+  initMagiaVfx();
+  resetBoardTracker();
+  renderBoard();
+  setTimeout(startPlayerTurn, 400);
+}
+
+// ── Helpers ───────────────────────────────────────────────────────
+function elemColor(elem) {
+  return ELEMENTS[elem]?.color || '#888';
+}
+
+function makeCardEl(card, visible, opts = {}) {
+  const el = document.createElement('div');
+  el.className = 'card';
+  el.dataset.id = card.id;
+
+  if (opts.draggable) {
+    el.draggable = true;
+    if (opts.source !== undefined) el.dataset.source = opts.source;
+    if (opts.index !== undefined) el.dataset.index = opts.index;
+  }
+
+  const img = document.createElement('img');
+  const showFace = visible && card.faceUp;
+  img.src = showFace ? card.image : 'cards/back.png';
+  img.alt = showFace ? card.element : 'back';
+  img.draggable = false;
+  el.appendChild(img);
+
+  if (showFace) {
+    el.classList.add('card-face-up', `card-elem-${card.element}`);
+    el.dataset.elem = card.element;
+    el.style.outline = `3px solid ${elemColor(card.element)}`;
+    el.style.outlineOffset = '-1px';
+  } else {
+    el.classList.add('card-face-down');
+  }
+  return el;
+}
+
+// ── Zone renderers ────────────────────────────────────────────────
+function renderCastle(zone, cards, visible, side = 'player') {
+  zone.innerHTML = '';
+  zone.className = `castle-zone castle-${side}`;
+  zone.appendChild(createCastleHeader(cards.length, side));
+  const pyramid = document.createElement('div');
+  pyramid.className = 'castle-pyramid';
+  const rows = [cards.slice(0, 3), cards.slice(3, 5), cards.slice(5, 6)];
+  rows.reverse().forEach((row, tierIdx) => {
+    const rowEl = document.createElement('div');
+    rowEl.className = `castle-row castle-tier-${tierIdx}`;
+    row.forEach(c => rowEl.appendChild(makeCardEl(c, visible)));
+    pyramid.appendChild(rowEl);
+  });
+  zone.appendChild(pyramid);
+}
+
+function renderWall(zone, cards, visible, isPlayer = false) {
+  zone.innerHTML = '';
+  zone.className = `wall-zone wall-${isPlayer ? 'player' : 'cpu'}`;
+  const lbl = document.createElement('div');
+  lbl.className = 'zone-label wall-label';
+  lbl.textContent = 'WALL';
+  zone.appendChild(lbl);
+  const row = document.createElement('div');
+  row.className = 'wall-row';
+  for (let i = 0; i < 5; i++) {
+    const slot = document.createElement('div');
+    slot.className = cards[i] ? 'wall-slot wall-slot-occupied' : 'wall-slot wall-slot-empty';
+    slot.dataset.slotIndex = i;
+    const isMagiaSel = isPlayer && magiaSelected.has(i);
+    if (isMagiaSel) slot.classList.add('magia-sel');
+    if (cards[i]) {
+      slot.appendChild(makeCardEl(cards[i], visible,
+        isPlayer ? { draggable: true, source: 'wall', index: i } : {}
+      ));
+    }
+    if (isMagiaSel) {
+      const check = document.createElement('div');
+      check.className = 'magia-check';
+      check.textContent = '✓';
+      slot.appendChild(check);
+    }
+    // CPU wall カードのターゲット選択オーバーレイ
+    if (!isPlayer && magiaTargetMode && cards[i] && isValidTarget(magiaTargetMode.def, cards[i], 'wall')) {
+      const tgt = document.createElement('div');
+      tgt.className = 'magia-target-overlay';
+      tgt.dataset.magiaId = magiaTargetMode.def.id;
+      tgt.innerHTML = buildTargetReticleMarkup(magiaTargetMode.def);
+      tgt.onclick = e => { e.stopPropagation(); onMagiaTargetSelected(cards[i]); };
+      slot.appendChild(tgt);
+    }
+    row.appendChild(slot);
+  }
+  zone.appendChild(row);
+}
+
+function renderBattle(zone, card, visible, isPlayer = false) {
+  zone.innerHTML = '';
+  zone.className = `battle-zone battle-zone-${isPlayer ? 'player' : 'cpu'}`;
+  const rolls = GameState.battleRolls;
+  const rollValue = rolls ? (isPlayer ? rolls.player : rolls.cpu) : null;
+  const result = GameState.pendingBattleResult;
+  const rollOutcomeClass = result
+    ? (result === 'draw' ? 'roll-draw' : ((result === 'player') === isPlayer ? 'roll-winner' : 'roll-loser'))
+    : '';
+
+  if (card) {
+    const cardEl = makeCardEl(card, visible,
+      isPlayer ? { draggable: true, source: 'battle', index: 0 } : {}
+    );
+    if (rollValue !== null) {
+      const rollEl = document.createElement('div');
+      rollEl.className = `battle-roll ${rollOutcomeClass}`.trim();
+      rollEl.textContent = rollValue;
+      cardEl.appendChild(rollEl);
+    }
+    // CPU battle カードのターゲット選択オーバーレイ
+    if (!isPlayer && magiaTargetMode && isValidTarget(magiaTargetMode.def, card, 'battle')) {
+      const tgt = document.createElement('div');
+      tgt.className = 'magia-target-overlay';
+      tgt.dataset.magiaId = magiaTargetMode.def.id;
+      tgt.innerHTML = buildTargetReticleMarkup(magiaTargetMode.def);
+      tgt.onclick = e => { e.stopPropagation(); onMagiaTargetSelected(card); };
+      cardEl.appendChild(tgt);
+    }
+    zone.appendChild(cardEl);
+  } else {
+    zone.classList.add('battle-slot-empty');
+    const empty = document.createElement('div');
+    empty.className = rollValue !== null
+      ? `card-empty battle-roll-empty ${rollOutcomeClass}`.trim()
+      : 'card-empty';
+    empty.textContent = rollValue !== null ? rollValue : '—';
+    zone.appendChild(empty);
+  }
+}
+
+function renderHand(zone, cards, visible) {
+  zone.innerHTML = '';
+  zone.className = `hand-zone ${visible ? 'hand-player' : 'hand-cpu'}`;
+  const lbl = document.createElement('div');
+  lbl.className = 'zone-label hand-label';
+  lbl.innerHTML =
+    `<span class="hand-title">${visible ? 'HAND' : 'CPU HAND'}</span>` +
+    `<span class="hand-count-pill">${cards.length}</span>`;
+  zone.appendChild(lbl);
+  const row = document.createElement('div');
+  row.className = 'hand-row';
+  if (cards.length === 0) {
+    row.classList.add('hand-row-empty');
+  }
+  cards.forEach((c, i) => {
+    row.appendChild(makeCardEl(c, visible,
+      visible ? { draggable: true, source: 'hand', index: i } : {}
+    ));
+  });
+  zone.appendChild(row);
+}
+
+function renderStack(zone, label, count, kind = 'deck') {
+  renderStackPile(zone, label, count, kind);
+}
+
+// ── Center button ─────────────────────────────────────────────────
+function updateCenterBtn() {
+  const btn    = document.getElementById('center-btn');
+  const endBtn = document.getElementById('turn-end-btn');
+  const badge  = document.getElementById('player-turn-badge');
+  const winner = GameState.isGameOver();
+
+  // デフォルト: TURN END・altボタンを非表示
+  const altBtn = document.getElementById('center-btn-alt');
+  endBtn.style.display = 'none';
+  endBtn.onclick = null;
+  altBtn.style.display = 'none';
+  altBtn.onclick = null;
+
+  // 1. ゲームオーバー
+  if (winner) {
+    btn.textContent = winner === 'player' ? 'You Win!' : 'You Loose!';
+    btn.className = 'center-btn ' + (winner === 'player' ? 'btn-win' : 'btn-lose');
+    btn.onclick = () => winner === 'player' ? showWin() : showLose();
+    return;
+  }
+
+  // 2. CPUターン
+  if (GameState.turn === 'cpu') {
+    btn.textContent = 'WAITING...';
+    btn.className = 'center-btn btn-waiting';
+    btn.onclick = null;
+    if (badge) badge.style.display = 'none';
+    const cpuBadge = document.getElementById('cpu-turn-badge');
+    if (cpuBadge) cpuBadge.style.display = '';
+    return;
+  }
+  if (badge) badge.style.display = '';
+  const cpuBadge = document.getElementById('cpu-turn-badge');
+  if (cpuBadge) cpuBadge.style.display = 'none';
+
+  // 3. バトル結果表示中（クリック or 約2秒後 自動で次へ）
+  if (GameState.pendingBattleResult) {
+    const r = GameState.pendingBattleResult;
+    if (r === 'draw') {
+      btn.textContent = 'DRAW  ▶';
+      btn.className = 'center-btn btn-waiting';
+    } else if (r === 'player') {
+      btn.textContent = 'You Win!  ▶';
+      btn.className = 'center-btn btn-win';
+    } else {
+      btn.textContent = 'You Loose!  ▶';
+      btn.className = 'center-btn btn-lose';
+    }
+    const advance = () => {
+      if (battleResultTimer) { clearTimeout(battleResultTimer); battleResultTimer = null; }
+      if (!GameState.pendingBattleResult) return; // already cleared elsewhere
+      GameState.pendingBattleResult = null;
+      GameState.battleRolls = null;
+      renderBoard();
+    };
+    btn.onclick = advance;
+    // Arm auto-advance once per result display (re-renders during the same
+    // state must not re-arm the timer).
+    if (!battleResultTimer) {
+      battleResultTimer = setTimeout(advance, BATTLE_RESULT_AUTO_MS);
+    }
+    return;
+  }
+
+  // 3.5 ターン開始時の battle 強制補填フェーズ (Phase 7-B-2)
+  // 「Choose the battle card」プロンプト。wall タップで補填、その後 draw + action phase へ。
+  if (GameState.phase === 'fillBattle') {
+    btn.innerHTML = `<span class="btn-main-text">Choose the battle card</span><span class="btn-sub">wall のカードをタップして battle へ配置</span>`;
+    btn.className = 'center-btn btn-prompt';
+    btn.onclick = null;
+    return;
+  }
+
+  // 4a. ターゲット選択モード中（TURN END 非表示）
+  if (magiaTargetMode !== null) {
+    btn.innerHTML = `<span class="btn-main-text">${magiaTargetMode.def.btnLabel}</span><span class="btn-sub">敵カードをクリックして選択 — ボタンでキャンセル</span>`;
+    btn.className = 'center-btn btn-magia btn-magia-targeting';
+    btn.onclick = () => { magiaTargetMode = null; renderBoard(); };
+    return;
+  }
+
+  // 4b. CASTLE MAGIA（役が成立している場合）— TURN END も同列表示
+  if (magiaSelected.size > 0 && GameState.magiaUsedThisTurn === null) {
+    const options = getMagiaOptionsFromSelected();
+    if (options.length > 0) {
+      const dual = options.length >= 2;
+
+      // 1つ目のボタン
+      setupMagiaBtn(btn, options[0], dual);
+
+      // 2つ目のボタン（dual roleの場合）
+      if (dual) {
+        altBtn.style.display = '';
+        setupMagiaBtn(altBtn, options[1], true);
+      }
+
+      endBtn.style.display = '';
+      endBtn.onclick = endPlayerTurn;
+      return;
+    }
+    // 役は成立しないが無効理由がある場合（例: 5カード光/闇）
+    const hint = getMagiaInvalidHint();
+    if (hint) {
+      btn.innerHTML = hint;
+      btn.className = 'center-btn btn-waiting';
+      btn.onclick = null;
+      endBtn.style.display = '';
+      endBtn.onclick = endPlayerTurn;
+      return;
+    }
+  }
+
+  // 5. アクション使用済み後、battle が空なら必須補充（TURN END 非表示）
+  if (GameState.actionUsed && !GameState.player.battle) {
+    btn.textContent = 'Put a card into Battle';
+    btn.className = 'center-btn btn-waiting';
+    btn.onclick = null;
+    return;
+  }
+
+  // 6. GO TO BATTLE（アクション未使用かつ両者 battle 有）/ 待機
+  const canBattle = !!GameState.player.battle && !!GameState.cpu.battle && !GameState.actionUsed;
+  btn.textContent = 'GO TO BATTLE';
+  btn.className = canBattle ? 'center-btn btn-battle' : 'center-btn btn-waiting';
+  btn.onclick = canBattle ? () => {
+    resolveBattle();
+    GameState.actionUsed = true;
+    renderBoard();
+  } : null;
+
+  // TURN END を常に表示（プレイヤーターン通常状態）
+  endBtn.style.display = '';
+  endBtn.onclick = endPlayerTurn;
+}
+
+// ── Overlay helpers ───────────────────────────────────────────────
+function clearOverlays() {
+  document.querySelectorAll('.action-overlay').forEach(o => o.remove());
+  document.querySelectorAll('.slot-selecting').forEach(s => s.classList.remove('slot-selecting'));
+}
+
+// 3-1 overlay: Face UP / Cancel — generic, takes an onConfirm callback
+function showFaceUpOverlay(containerEl, onConfirm) {
+  clearOverlays();
+  containerEl.classList.add('slot-selecting');
+
+  const overlay = document.createElement('div');
+  overlay.className = 'action-overlay';
+
+  const faceUpBtn = document.createElement('button');
+  faceUpBtn.className = 'overlay-btn overlay-confirm';
+  faceUpBtn.textContent = 'Face UP';
+  faceUpBtn.onclick = e => {
+    e.stopPropagation();
+    onConfirm();
+    renderBoard();
+  };
+
+  const cancelBtn = document.createElement('button');
+  cancelBtn.className = 'overlay-btn overlay-cancel';
+  cancelBtn.textContent = 'Cancel';
+  cancelBtn.onclick = e => {
+    e.stopPropagation();
+    clearOverlays();
+  };
+
+  overlay.append(faceUpBtn, cancelBtn);
+  containerEl.appendChild(overlay);
+}
+
+// 3-3 overlay: 表で配置 / 裏で配置 when dropping on an occupied slot
+function showFaceChoiceOverlay(handIndex, wallIndex, slotEl) {
+  clearOverlays();
+  slotEl.classList.add('slot-selecting');
+
+  const destroyed = GameState.player.wall[wallIndex];
+  const releaseCount = destroyed
+    ? (destroyed.element === 'light' || destroyed.element === 'dark') ? 2 : 1
+    : 0;
+
+  const overlay = document.createElement('div');
+  overlay.className = 'action-overlay action-overlay-choice';
+
+  const faceUpBtn = document.createElement('button');
+  faceUpBtn.className = 'overlay-btn overlay-confirm';
+  const hint = releaseCount > 0 ? `<span class="overlay-hint">CPU -${releaseCount} castle</span>` : '';
+  faceUpBtn.innerHTML = `表で配置${hint}`;
+  faceUpBtn.onclick = e => {
+    e.stopPropagation();
+    action33(handIndex, wallIndex, true);
+    renderBoard();
+  };
+
+  const faceDownBtn = document.createElement('button');
+  faceDownBtn.className = 'overlay-btn overlay-neutral';
+  faceDownBtn.textContent = '裏で配置';
+  faceDownBtn.onclick = e => {
+    e.stopPropagation();
+    action33(handIndex, wallIndex, false);
+    renderBoard();
+  };
+
+  const cancelBtn = document.createElement('button');
+  cancelBtn.className = 'overlay-btn overlay-cancel';
+  cancelBtn.textContent = '✕';
+  cancelBtn.onclick = e => {
+    e.stopPropagation();
+    clearOverlays();
+  };
+
+  overlay.append(faceUpBtn, faceDownBtn, cancelBtn);
+  slotEl.appendChild(overlay);
+}
+
+// ── Player interactions (event delegation, attached ONCE per game) ─
+function initPlayerInteractions() {
+  const wallZone    = document.getElementById('player-wall');
+  const handZone    = document.getElementById('player-hand');
+  const battleEl    = document.getElementById('player-battle');
+  // .battle-area wraps the label + battle zone inside player panel
+  const battleArea  = document.querySelector('.player-panel .battle-area');
+
+  // ── dragstart ──
+  function onDragStart(source, e) {
+    const card = e.target.closest('.card[data-source]');
+    if (!card) return;
+    dragState = { source: card.dataset.source, index: parseInt(card.dataset.index ?? '0') };
+    e.dataTransfer.effectAllowed = 'move';
+    requestAnimationFrame(() => card.classList.add('dragging'));
+  }
+  function onDragEnd() {
+    document.querySelectorAll('.dragging').forEach(el => el.classList.remove('dragging'));
+    document.querySelectorAll('.drag-over').forEach(el => el.classList.remove('drag-over'));
+    dragState = null;
+  }
+
+  handZone.addEventListener('dragstart', e => onDragStart('hand', e));
+  handZone.addEventListener('dragend', onDragEnd);
+  wallZone.addEventListener('dragstart', e => onDragStart('wall', e));
+  wallZone.addEventListener('dragend', onDragEnd);
+  battleEl.addEventListener('dragstart', e => {
+    if (!e.target.closest('.card')) return;
+    dragState = { source: 'battle', index: 0 };
+    e.dataTransfer.effectAllowed = 'move';
+  });
+  battleEl.addEventListener('dragend', onDragEnd);
+
+  // ── Wall slot drop target ──
+  wallZone.addEventListener('dragover', e => {
+    if (!dragState) return;
+    const slot = e.target.closest('.wall-slot');
+    if (slot) { e.preventDefault(); slot.classList.add('drag-over'); }
+  });
+  wallZone.addEventListener('dragleave', e => {
+    const slot = e.target.closest('.wall-slot');
+    if (slot) slot.classList.remove('drag-over');
+  });
+  wallZone.addEventListener('drop', e => {
+    e.preventDefault();
+    const slot = e.target.closest('.wall-slot');
+    if (!slot || !dragState) return;
+    slot.classList.remove('drag-over');
+    const wallIdx = parseInt(slot.dataset.slotIndex);
+    handleWallDrop(dragState, wallIdx, slot);
+    dragState = null;
+  });
+
+  // ── Battle area drop target (wall → battle: 3-2 or mandatory fill) ──
+  if (battleArea) {
+    battleArea.addEventListener('dragover', e => {
+      if (dragState?.source === 'wall' &&
+          (canAct() || canFillBattle() || GameState.phase === 'fillBattle')) {
+        e.preventDefault();
+        battleArea.classList.add('drag-over');
+      }
+    });
+    battleArea.addEventListener('dragleave', e => {
+      if (!battleArea.contains(e.relatedTarget)) {
+        battleArea.classList.remove('drag-over');
+      }
+    });
+    battleArea.addEventListener('drop', e => {
+      e.preventDefault();
+      battleArea.classList.remove('drag-over');
+      if (dragState?.source === 'wall') {
+        if (GameState.phase === 'fillBattle') {
+          // Turn-start manual battle fill via drag (Phase 7-B-2)
+          completeBattleFill(dragState.index);
+        } else if (canAct()) {
+          action32(dragState.index);
+          renderBoard();
+        } else if (canFillBattle()) {
+          // 必須補充（アクション消費なし） — mid-turn legacy path
+          const p = GameState.player;
+          const wallCard = p.wall[dragState.index];
+          if (wallCard) {
+            p.battle = wallCard;
+            p.wall[dragState.index] = null;
+            renderBoard();
+          }
+        }
+      }
+      dragState = null;
+    });
+  }
+
+  // ── Hand drop target (reorder hand) ──
+  handZone.addEventListener('dragover', e => {
+    if (dragState?.source === 'hand') {
+      e.preventDefault();
+      const target = e.target.closest('.card');
+      if (target) target.classList.add('drag-over');
+    }
+  });
+  handZone.addEventListener('dragleave', e => {
+    const target = e.target.closest('.card');
+    if (target) target.classList.remove('drag-over');
+  });
+  handZone.addEventListener('drop', e => {
+    e.preventDefault();
+    if (dragState?.source !== 'hand') return;
+    const target = e.target.closest('.card');
+    if (target) {
+      const toIdx = parseInt(target.dataset.index ?? '0');
+      reorderHand(dragState.index, toIdx);
+      renderBoard();
+    }
+    dragState = null;
+  });
+
+  // ── Wall card click ─────────────────────────────────────────────
+  //   • When selectionState is set → wall slot acts as a drop target
+  //     (mirrors the existing handleWallDrop drag flow).
+  //   • Otherwise → existing behavior: MAGIA toggle / 3-1 Face Up overlay.
+  wallZone.addEventListener('click', e => {
+    if (e.target.closest('.action-overlay')) return;
+    const slot = e.target.closest('.wall-slot');
+    if (!slot) return;
+    const i = parseInt(slot.dataset.slotIndex);
+    const card = GameState.player.wall[i];
+
+    // ── fillBattle phase: tap a wall card to fill battle (rule 1, manual) ─
+    if (GameState.phase === 'fillBattle') {
+      if (card) {
+        clearSelection();
+        completeBattleFill(i);
+      }
+      return;
+    }
+
+    // Active selection → resolve as drop target
+    if (selectionState) {
+      const src = selectionState;
+      // Same wall slot → deselect
+      if (src.source === 'wall' && src.index === i) { clearSelection(); return; }
+      if (src.source === 'hand') {
+        if (!canAct()) { clearSelection(); return; }
+        clearSelection();
+        showFaceChoiceOverlay(src.index, i, slot); // 3-3
+        return;
+      }
+      if (src.source === 'battle') {
+        if (!canAct()) { clearSelection(); return; }
+        action32(i); // 3-2 (battle ↔ wall)
+        clearSelection();
+        renderBoard();
+        return;
+      }
+      // src.source === 'wall' (different idx): wall ↔ wall reorder is not
+      // exposed via tap in Phase 7-B (face-up wall tap is reserved for MAGIA).
+      // Fall through to normal behavior after dropping the stale selection.
+      clearSelection();
+    }
+
+    if (!card) return;
+    if (card.faceUp) {
+      if (!canSelectMagia()) return;
+      magiaSelected.has(i) ? magiaSelected.delete(i) : magiaSelected.add(i);
+      renderBoard();
+    } else {
+      if (!canAct()) return;
+      showFaceUpOverlay(slot, () => action31(i));
+    }
+  });
+
+  // ── Battle card click ───────────────────────────────────────────
+  //   • selectionState=wall  → 3-2 (or mandatory battle fill if empty)
+  //   • selectionState=battle → deselect (tap same)
+  //   • No selection, face-down battle → 3-1 Face Up overlay
+  //   • No selection, face-up   battle → start move selection (for 3-2)
+  battleEl.addEventListener('click', e => {
+    if (e.target.closest('.action-overlay')) return;
+
+    // Active selection → resolve as drop target
+    if (selectionState) {
+      const src = selectionState;
+      if (src.source === 'battle') { clearSelection(); return; }
+      if (src.source === 'wall') {
+        if (canAct()) {
+          action32(src.index);
+          clearSelection();
+          renderBoard();
+          return;
+        } else if (canFillBattle()) {
+          const p = GameState.player;
+          const wallCard = p.wall[src.index];
+          if (wallCard) {
+            p.battle = wallCard;
+            p.wall[src.index] = null;
+            clearSelection();
+            renderBoard();
+            return;
+          }
+        }
+        clearSelection();
+        return;
+      }
+      // hand → battle is not a valid game move; just clear and continue
+      clearSelection();
+    }
+
+    if (!e.target.closest('.card')) return;
+    const card = GameState.player.battle;
+    if (!card) return;
+
+    if (!card.faceUp) {
+      if (!canAct()) return;
+      showFaceUpOverlay(battleEl, () => action31Battle());
+    } else {
+      // Face-up battle: enter move-selection so user can tap a wall slot (3-2)
+      // Only meaningful when an action can still be performed.
+      if (!canAct()) return;
+      setSelection('battle', 0);
+    }
+  });
+
+  // ── Hand card click (Phase 7-B click-and-swap) ──────────────────
+  //   • No selection            → start selection on tapped card
+  //   • Selection is hand[same] → deselect
+  //   • Selection is hand[diff] → hand ↔ hand reorder
+  //   • Selection is wall/battle → switch selection to this hand card
+  //     (hand → battle is not a valid game move; we just rebase selection)
+  handZone.addEventListener('click', e => {
+    if (e.target.closest('.action-overlay')) return;
+    // During fillBattle phase, hand interactions are locked
+    if (GameState.phase === 'fillBattle') return;
+    const card = e.target.closest('.card[data-source="hand"]');
+    if (!card) {
+      // Clicked on empty space inside hand zone → cancel everything
+      clearOverlays();
+      if (selectionState) clearSelection();
+      return;
+    }
+    const idx = parseInt(card.dataset.index ?? '0');
+
+    if (!selectionState) {
+      setSelection('hand', idx);
+      return;
+    }
+    if (selectionState.source === 'hand') {
+      if (selectionState.index === idx) {
+        clearSelection();
+      } else {
+        const fromIdx = selectionState.index;
+        clearSelection();
+        reorderHand(fromIdx, idx);
+        renderBoard();
+      }
+      return;
+    }
+    // Other source selected → switch to this hand card
+    setSelection('hand', idx);
+  });
+
+  // Close overlays / clear tap-selection when clicking elsewhere
+  document.addEventListener('click', e => {
+    const insidePlayArea =
+      e.target.closest('.wall-slot') ||
+      e.target.closest('#player-battle') ||
+      e.target.closest('#player-hand') ||
+      e.target.closest('.action-overlay');
+    if (!insidePlayArea) {
+      clearOverlays();
+      if (selectionState) clearSelection();
+    }
+  });
+
+  // Desktop 3D card hover tilt (purely visual, fine-pointer only)
+  initCardHoverTilt(document.getElementById('game-board'));
+}
+
+function handleWallDrop(drag, wallIdx, slotEl) {
+  if (drag.source === 'hand') {
+    if (!canAct()) return;
+    // 空きスロットでも表/裏を選べる（どちらも release なし）
+    showFaceChoiceOverlay(drag.index, wallIdx, slotEl);
+  } else if (drag.source === 'wall') {
+    // Always: reorder wall
+    reorderWall(drag.index, wallIdx);
+    renderBoard();
+  } else if (drag.source === 'battle') {
+    if (!canAct()) return;
+    action32(wallIdx);
+    renderBoard();
+  }
+}
+
+// ── Win / Lose / Reward / History screens ─────────────────────────
+function showWin() {
+  resetBoardTracker();
+  GameState.battleRolls = null;
+  GameState.pendingBattleResult = null;
+  const score = GameState.cpu.castle.length;
+  SessionState.addWinScore(score);
+  document.getElementById('win-score').textContent = score;
+  document.getElementById('win-total').textContent = SessionState.totalScore;
+  showScreen('screen-win');
+}
+
+function showLose() {
+  resetBoardTracker();
+  GameState.battleRolls = null;
+  GameState.pendingBattleResult = null;
+  document.getElementById('lose-total').textContent = SessionState.totalScore;
+  showScreen('screen-lose');
+}
+
+function showReward() {
+  SessionState.pickNextLv2();
+  const container = document.getElementById('reward-cards');
+  container.innerHTML = '';
+
+  const rewards = [];
+
+  if (!SessionState.isLv2AllUnlocked()) {
+    const lv2 = SessionState.pendingLv2;
+    const elemLabels = { fire: '火', water: '水', plant: '草' };
+    rewards.push({
+      title: 'Get ★★ Card',
+      sub: `${elemLabels[lv2.element]}★★ を解放`,
+      badge: 'RARE ★★',
+      element: lv2.element,
+      imgSrc: lv2.image,
+      onClick: () => { SessionState.applyRewardLv2(); goToDeckBuilder(); },
+    });
+  }
+
+  if (SessionState.lightMax < 10) {
+    rewards.push({
+      title: 'Light +1',
+      sub: `光の上限: ${SessionState.lightMax} → ${SessionState.lightMax + 1}`,
+      badge: 'LIGHT BLESSING',
+      element: 'light',
+      imgSrc: 'cards/light-01.png',
+      onClick: () => { SessionState.applyRewardLight(); goToDeckBuilder(); },
+    });
+  }
+
+  if (SessionState.darkMax < 10) {
+    rewards.push({
+      title: 'Dark +1',
+      sub: `闇の上限: ${SessionState.darkMax} → ${SessionState.darkMax + 1}`,
+      badge: 'DARK BLESSING',
+      element: 'dark',
+      imgSrc: 'cards/dark-03.png',
+      onClick: () => { SessionState.applyRewardDark(); goToDeckBuilder(); },
+    });
+  }
+
+  for (const r of rewards) {
+    const card = document.createElement('div');
+    card.className = 'reward-card';
+    if (r.element) card.dataset.elem = r.element;
+
+    const topMeta = document.createElement('div');
+    topMeta.className = 'reward-card-meta';
+    if (r.element) {
+      const emb = document.createElement('img');
+      emb.src = getElementEmblemPath(r.element);
+      emb.alt = r.element;
+      emb.className = 'reward-emblem';
+      emb.draggable = false;
+      topMeta.appendChild(emb);
+    }
+    if (r.badge) {
+      const badgeEl = document.createElement('span');
+      badgeEl.className = 'reward-badge';
+      badgeEl.textContent = r.badge;
+      topMeta.appendChild(badgeEl);
+    }
+    card.appendChild(topMeta);
+
+    const titleEl = document.createElement('div');
+    titleEl.className = 'reward-card-title';
+    titleEl.textContent = r.title;
+    card.appendChild(titleEl);
+
+    if (r.imgSrc) {
+      const imgFrame = document.createElement('div');
+      imgFrame.className = 'reward-card-img-wrap';
+      const img = document.createElement('img');
+      img.src = r.imgSrc;
+      img.className = 'reward-card-img';
+      img.draggable = false;
+      imgFrame.appendChild(img);
+      card.appendChild(imgFrame);
+    } else if (r.icon) {
+      const icon = document.createElement('div');
+      icon.className = 'reward-card-icon';
+      icon.textContent = r.icon;
+      card.appendChild(icon);
+    }
+
+    const sub = document.createElement('div');
+    sub.className = 'reward-card-sub';
+    sub.textContent = r.sub;
+    card.appendChild(sub);
+
+    const cta = document.createElement('div');
+    cta.className = 'reward-card-cta';
+    cta.textContent = 'SELECT';
+    card.appendChild(cta);
+
+    card.addEventListener('click', r.onClick);
+    container.appendChild(card);
+  }
+
+  showScreen('screen-reward');
+}
+
+function showHistory() {
+  document.getElementById('history-total').textContent = SessionState.totalScore;
+  const grid = document.getElementById('history-grid');
+  grid.innerHTML = '';
+  if (SessionState.roundScores.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'history-empty';
+    empty.textContent = 'まだ勝利の記録がありません — 新たな挑戦を始めましょう';
+    grid.appendChild(empty);
+  } else {
+    for (let i = 0; i < SessionState.roundScores.length; i++) {
+      const { round, score } = SessionState.roundScores[i];
+      const cell = document.createElement('div');
+      cell.className = 'history-cell';
+      cell.innerHTML =
+        `<span class="history-round">ROUND ${round}</span>` +
+        `<span class="history-divider"></span>` +
+        `<span class="history-score">+${score}</span>` +
+        `<span class="history-unit">PTS</span>`;
+      grid.appendChild(cell);
+    }
+  }
+  showScreen('screen-history');
+}
+
+// ── Static screen button listeners (set up once) ──────────────────
+document.getElementById('win-next-btn').addEventListener('click', () => {
+  SessionState.isAllRewardsMaxed() ? goToDeckBuilder() : showReward();
+});
+document.getElementById('win-exit-btn').addEventListener('click', showHistory);
+document.getElementById('lose-exit-btn').addEventListener('click', showHistory);
+document.getElementById('history-share-btn').addEventListener('click', () => {
+  const text =
+    `【Web Castle World】Web版を遊びました！\n最終得点：${SessionState.totalScore}\nあなたもやってみよう！#webcastleworld\n\n↓ ここからプレイ\nhttps://game.webcastleworld.com`;
+  window.open(`https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}`, '_blank');
+});
+document.getElementById('history-exit-btn').addEventListener('click', () => {
+  SessionState.reset();
+  showScreen('screen-title');
+});
+
+// ── Fullscreen toggle (Phase 7-D, touch-landscape only via CSS) ───
+const fullscreenBtn = document.getElementById('fullscreen-btn');
+if (fullscreenBtn) {
+  const isFs = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+  const enter = () => {
+    const el = document.documentElement;
+    if (el.requestFullscreen) return el.requestFullscreen();
+    if (el.webkitRequestFullscreen) return el.webkitRequestFullscreen();
+  };
+  const exit = () => {
+    if (document.exitFullscreen) return document.exitFullscreen();
+    if (document.webkitExitFullscreen) return document.webkitExitFullscreen();
+  };
+  fullscreenBtn.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    try { isFs() ? await exit() : await enter(); }
+    catch (err) { console.warn('Fullscreen API failed:', err); }
+  });
+  const syncFlag = () => document.body.classList.toggle('is-fullscreen', isFs());
+  document.addEventListener('fullscreenchange', syncFlag);
+  document.addEventListener('webkitfullscreenchange', syncFlag);
+}
+
+// ── Main render ───────────────────────────────────────────────────
+export function renderBoard() {
+  // Capture pre-render DOM rects for VFX flight/flip/clash origin coordinates
+  const preVfxDom = capturePreRender();
+
+  // ── Mid-turn auto-enter fillBattle phase (Phase 7-B-2 extension) ──
+  // After a player-initiated battle loss or a 3-2 swap with an empty wall
+  // slot, battle becomes empty while phase is still 'action'. Transition to
+  // fillBattle phase so tap (not just drag) can complete the refill, with
+  // the same prompt + visual hint as the turn-start fill.
+  // Guard: don't change phase while a battle result banner is showing.
+  if (GameState.turn === 'player' && GameState.phase === 'action'
+      && GameState.actionUsed && !GameState.player.battle
+      && GameState.player.wall.some(c => c)
+      && !GameState.pendingBattleResult) {
+    GameState.phase = 'fillBattle';
+    clearMagiaSelection();
+  }
+
+  // CPUターン中 or MAGIA使用済み → 選択を解除
+  if (GameState.turn !== 'player' || GameState.magiaUsedThisTurn !== null) {
+    clearMagiaSelection();
+    magiaTargetMode = null;
+  } else {
+    // 裏向きになったスロットを選択から除外
+    for (const i of [...magiaSelected]) {
+      const card = GameState.player.wall[i];
+      if (!card || !card.faceUp) magiaSelected.delete(i);
+    }
+  }
+  // Clear stale tap-selection when out of player action context (Phase 7-B)
+  if (GameState.turn !== 'player' || GameState.phase !== 'action') {
+    selectionState = null; // highlights will be rebuilt below; nothing to remove
+  }
+  // Toggle the fill-battle visual hint on body (Phase 7-B-2)
+  document.body.classList.toggle('fill-battle-active', GameState.phase === 'fillBattle');
+  clearOverlays();
+  const p = GameState.player;
+  const c = GameState.cpu;
+
+  const boardEl = document.getElementById('game-board');
+  if (boardEl) {
+    boardEl.dataset.activeTurn = GameState.turn;
+    boardEl.classList.toggle('is-targeting', magiaTargetMode !== null);
+  }
+  const cpuPanelEl = document.getElementById('cpu-panel');
+  const playerPanelEl = document.getElementById('player-panel');
+  if (cpuPanelEl) cpuPanelEl.classList.toggle('panel-active-turn', GameState.turn === 'cpu');
+  if (playerPanelEl) playerPanelEl.classList.toggle('panel-active-turn', GameState.turn === 'player');
+
+  renderStack(  document.getElementById('cpu-discard'), 'DISCARD', c.discard.length, 'discard');
+  renderStack(  document.getElementById('cpu-deck'),    'DECK',    c.deck.length,    'deck');
+  renderWall(   document.getElementById('cpu-wall'),    c.wall,    true,  false);
+  renderBattle( document.getElementById('cpu-battle'),  c.battle,  c.battle?.faceUp ?? false, false);
+  renderCastle( document.getElementById('cpu-castle'),  c.castle,  false, 'cpu');
+  renderHand(   document.getElementById('cpu-hand'),    c.hand,    false);
+
+  renderCastle( document.getElementById('player-castle'),  p.castle,  true, 'player');
+  renderBattle( document.getElementById('player-battle'),  p.battle,  true, true);
+  renderWall(   document.getElementById('player-wall'),    p.wall,    true, true);
+  renderHand(   document.getElementById('player-hand'),    p.hand,    true);
+  renderStack(  document.getElementById('player-deck'),    'DECK',    p.deck.length,    'deck');
+  renderStack(  document.getElementById('player-discard'), 'DISCARD', p.discard.length, 'discard');
+
+  // Battle elemental affinity indicators (only evaluates face-up cards)
+  const affinity = getBattleAffinityPreview(p.battle, c.battle);
+  renderAffinityBadge(document.getElementById('cpu-affinity'),    affinity.cpu);
+  renderAffinityBadge(document.getElementById('player-affinity'), affinity.player);
+
+  // Re-apply tap-selection highlight after DOM rebuild (Phase 7-B)
+  if (selectionState) {
+    const { source, index } = selectionState;
+    let el = null;
+    if (source === 'hand') {
+      el = document.querySelector(`#player-hand .card[data-source="hand"][data-index="${index}"]`);
+    } else if (source === 'wall') {
+      el = document.querySelector(`#player-wall .wall-slot[data-slot-index="${index}"]`);
+    } else if (source === 'battle') {
+      el = document.querySelector('#player-battle .card[data-source="battle"]');
+    }
+    if (el) el.classList.add('tap-selected');
+    else selectionState = null; // selected element no longer exists
+  }
+
+  updateCenterBtn();
+
+  // Emit read-only state-diff UI events for VFX / Sound listeners
+  emitPostRenderDiff(GameState, preVfxDom);
+
+  // Update luminous combo-link overlay on selected player wall cards (Phase 4)
+  const canShowCombo = GameState.turn === 'player'
+    && GameState.phase === 'action'
+    && GameState.magiaUsedThisTurn === null
+    && magiaSelected.size >= 2;
+  const activeMagiaOpts = canShowCombo ? getMagiaOptionsFromSelected() : [];
+  const canAffordAny = activeMagiaOpts.some(d => !isMagiaBlocked(d) && canAffordMagia(d));
+  updateMagiaSelectionUI({
+    selectedIndices: canShowCombo ? [...magiaSelected] : [],
+    options: activeMagiaOpts,
+    canAffordAny,
+    isTargeting: magiaTargetMode !== null,
+  });
+}
