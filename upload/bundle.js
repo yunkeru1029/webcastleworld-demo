@@ -87,6 +87,10 @@
     // magia id used this turn, or null
     magiaUsedLastTurn: null,
     // magia id used last turn (blocked next turn)
+    cpuMagiaUsedThisTurn: null,
+    // CPU version of the above (tracked separately:
+    cpuMagiaUsedLastTurn: null,
+    // CPU using a magia must not block the player's)
     init(playerCounts, cpuCounts, playerLv2Counts = {}) {
       cardIdCounter = 0;
       this.turn = "player";
@@ -96,6 +100,8 @@
       this.pendingBattleResult = null;
       this.magiaUsedThisTurn = null;
       this.magiaUsedLastTurn = null;
+      this.cpuMagiaUsedThisTurn = null;
+      this.cpuMagiaUsedLastTurn = null;
       const playerDeck = buildDeck(playerCounts, playerLv2Counts);
       const cpuDeck = buildDeck(cpuCounts || { fire: 6, water: 6, plant: 6, light: 6, dark: 6 });
       this.player = this._setup(playerDeck);
@@ -396,6 +402,8 @@
   }
 
   // game/magia.js
+  var BASIC_ELEMS = ["fire", "water", "plant"];
+  var isBasic = (elem) => BASIC_ELEMS.includes(elem);
   var MAGIA_DEFS = [
     {
       id: "five_card",
@@ -421,6 +429,7 @@
       check(cards) {
         if (cards.length !== 4) return false;
         const elem = cards[0].element;
+        if (!isBasic(elem)) return false;
         return cards.every((c) => c.element === elem);
       }
     },
@@ -437,7 +446,8 @@
         const counts = {};
         for (const c of cards) counts[c.element] = (counts[c.element] || 0) + 1;
         const vals = Object.values(counts).sort((a, b) => b - a);
-        return vals.length === 2 && vals[0] === 3 && vals[1] === 2;
+        if (!(vals.length === 2 && vals[0] === 3 && vals[1] === 2)) return false;
+        return Object.keys(counts).every(isBasic);
       }
     },
     {
@@ -464,6 +474,7 @@
       check(cards) {
         if (cards.length !== 3) return false;
         const elem = cards[0].element;
+        if (!isBasic(elem)) return false;
         return cards.every((c) => c.element === elem);
       }
     },
@@ -480,7 +491,8 @@
         const counts = {};
         for (const c of cards) counts[c.element] = (counts[c.element] || 0) + 1;
         const vals = Object.values(counts);
-        return vals.length === 2 && vals.every((v) => v === 2);
+        if (!(vals.length === 2 && vals.every((v) => v === 2))) return false;
+        return Object.keys(counts).every(isBasic);
       }
     },
     {
@@ -492,6 +504,7 @@
       needsTarget: false,
       check(cards) {
         if (cards.length !== 2) return false;
+        if (!isBasic(cards[0].element)) return false;
         return cards[0].element === cards[1].element;
       }
     }
@@ -513,7 +526,7 @@
     }
     if (selectedCards.length === 4) {
       const allSame = selectedCards.every((c) => c.element === selectedCards[0].element);
-      if (allSame && !matches.some((d) => d.id === "two_pair")) {
+      if (allSame && isBasic(selectedCards[0].element) && !matches.some((d) => d.id === "two_pair")) {
         matches.push(MAGIA_DEFS.find((d) => d.id === "two_pair"));
       }
     }
@@ -607,7 +620,6 @@
       magiaChance: 0.4,
       useOnePair: false,
       onePairChance: 0,
-      defensiveMagia: "unfavorable",
       place33: 0.25,
       swap32: 0.3,
       aggressive33: false
@@ -619,8 +631,7 @@
       flipChance: 0.8,
       magiaChance: 0.85,
       useOnePair: true,
-      onePairChance: 0.4,
-      defensiveMagia: "any",
+      onePairChance: 0.25,
       place33: 0.6,
       swap32: 0.7,
       aggressive33: false
@@ -632,8 +643,7 @@
       flipChance: 0.95,
       magiaChance: 1,
       useOnePair: true,
-      onePairChance: 0.8,
-      defensiveMagia: "any",
+      onePairChance: 0.35,
       place33: 0.85,
       swap32: 1,
       aggressive33: true
@@ -662,51 +672,116 @@
   function getDef(id) {
     return MAGIA_DEFS.find((d) => d.id === id);
   }
+  var BASIC_ELEMS2 = ["fire", "water", "plant"];
+  var isBasic2 = (elem) => BASIC_ELEMS2.includes(elem);
   function cpuFindMagia() {
     const faceUp = GameState.cpu.wall.filter((c) => c && c.faceUp);
-    if (faceUp.length < 2) return null;
+    if (faceUp.length < 2) return [];
     const byElem = {};
     for (const c of faceUp) (byElem[c.element] ??= []).push(c);
     const elems = Object.keys(byElem);
-    for (const e of elems.filter((e2) => e2 !== "light" && e2 !== "dark"))
-      if (byElem[e].length >= 5)
-        return { def: getDef("five_card"), cards: byElem[e].slice(0, 5) };
-    for (const e of elems)
-      if (byElem[e].length >= 4)
-        return { def: getDef("four_card"), cards: byElem[e].slice(0, 4) };
-    for (const e3 of elems.filter((e) => byElem[e].length >= 3)) {
-      const e2 = elems.find((e) => e !== e3 && byElem[e].length >= 2);
-      if (e2) return {
-        def: getDef("full_house"),
-        cards: [...byElem[e3].slice(0, 3), ...byElem[e2].slice(0, 2)]
-      };
+    const basicElems = elems.filter(isBasic2);
+    const blockedId = GameState.cpuMagiaUsedLastTurn;
+    const out = [];
+    const push = (id, cards) => {
+      if (id !== blockedId) out.push({ def: getDef(id), cards });
+    };
+    for (const e of basicElems)
+      if (byElem[e].length >= 5) push("five_card", byElem[e].slice(0, 5));
+    for (const e of basicElems)
+      if (byElem[e].length >= 4) push("four_card", byElem[e].slice(0, 4));
+    for (const e3 of basicElems.filter((e) => byElem[e].length >= 3)) {
+      const e2 = basicElems.find((e) => e !== e3 && byElem[e].length >= 2);
+      if (e2) push("full_house", [...byElem[e3].slice(0, 3), ...byElem[e2].slice(0, 2)]);
     }
     if (faceUp.length >= 5 && elems.length === 5)
-      return { def: getDef("straight"), cards: elems.map((e) => byElem[e][0]) };
-    for (const e of elems)
-      if (byElem[e].length >= 3)
-        return { def: getDef("three_card"), cards: byElem[e].slice(0, 3) };
-    const pairElems = elems.filter((e) => byElem[e].length >= 2);
-    if (pairElems.length >= 2) return {
-      def: getDef("two_pair"),
-      cards: [...byElem[pairElems[0]].slice(0, 2), ...byElem[pairElems[1]].slice(0, 2)]
-    };
-    for (const e of elems)
-      if (byElem[e].length >= 2)
-        return { def: getDef("one_pair"), cards: byElem[e].slice(0, 2) };
+      push("straight", elems.map((e) => byElem[e][0]));
+    for (const e of basicElems)
+      if (byElem[e].length >= 3) push("three_card", byElem[e].slice(0, 3));
+    const pairElems = basicElems.filter((e) => byElem[e].length >= 2);
+    if (pairElems.length >= 2) push("two_pair", [
+      ...byElem[pairElems[0]].slice(0, 2),
+      ...byElem[pairElems[1]].slice(0, 2)
+    ]);
+    for (const e of basicElems)
+      if (byElem[e].length >= 2) push("one_pair", byElem[e].slice(0, 2));
+    return out;
+  }
+  function playerMagiaThreatCard() {
+    const player = GameState.player;
+    const byElem = {};
+    for (const c of player.wall) {
+      if (c && c.faceUp && isBasic2(c.element)) (byElem[c.element] ??= []).push(c);
+    }
+    for (const e of Object.keys(byElem)) {
+      if (byElem[e].length >= 3) return byElem[e][0];
+    }
     return null;
   }
-  function cpuChooseTarget(def) {
+  function shouldUseMagia(def, affinity) {
+    const cpu = GameState.cpu;
+    const player = GameState.player;
+    const diff = getCpuDifficulty();
+    if (!canAffordMagia(def, "cpu")) return false;
+    switch (def.id) {
+      case "five_card":
+        return Math.random() < diff.magiaChance;
+      case "four_card":
+        return player.castle.length <= 4 && Math.random() < diff.magiaChance;
+      case "full_house": {
+        const badBattle = player.battle?.faceUp && affinity === "unfavorable";
+        return (badBattle || playerMagiaThreatCard()) && Math.random() < diff.magiaChance;
+      }
+      case "straight":
+        return player.hand.length > cpu.hand.length && Math.random() < diff.magiaChance;
+      case "three_card":
+        return !!playerMagiaThreatCard() && Math.random() < diff.magiaChance;
+      case "two_pair": {
+        const badBattle = player.battle?.faceUp && affinity === "unfavorable";
+        return (badBattle || playerMagiaThreatCard()) && Math.random() < diff.magiaChance;
+      }
+      case "one_pair":
+        return diff.useOnePair && cpu.hand.length >= 5 && Math.random() < diff.onePairChance;
+      default:
+        return false;
+    }
+  }
+  function cpuPickMagia(affinity) {
+    for (const { def, cards } of cpuFindMagia()) {
+      if (!shouldUseMagia(def, affinity)) continue;
+      const target = def.needsTarget ? cpuChooseTarget(def, affinity) : null;
+      if (def.needsTarget && !target) continue;
+      return { def, target };
+    }
+    return null;
+  }
+  function cpuDecidePostActionMagia() {
+    const cpu = GameState.cpu;
+    const player = GameState.player;
+    const cpuElem = cpu.battle?.element ?? null;
+    const playerElem = player.battle?.faceUp ? player.battle.element : null;
+    const affinity = cpuElem && playerElem ? getAffinity2(cpuElem, playerElem) : "neutral";
+    const HIGH_VALUE = ["five_card", "four_card", "full_house", "straight"];
+    for (const { def } of cpuFindMagia()) {
+      if (!HIGH_VALUE.includes(def.id)) continue;
+      if (!shouldUseMagia(def, affinity)) continue;
+      const target = def.needsTarget ? cpuChooseTarget(def, affinity) : null;
+      if (def.needsTarget && !target) continue;
+      return { def, target };
+    }
+    return null;
+  }
+  function cpuChooseTarget(def, affinity) {
     const player = GameState.player;
     if (def.id === "two_pair") {
-      return player.battle ?? player.wall.find((c) => c) ?? null;
+      if (player.battle?.faceUp && affinity === "unfavorable") return player.battle;
+      return playerMagiaThreatCard() ?? player.wall.find((c) => c && c.faceUp) ?? player.battle ?? player.wall.find((c) => c) ?? null;
     }
     if (def.id === "three_card") {
-      if (player.battle?.faceUp) return player.battle;
-      return player.wall.find((c) => c && c.faceUp) ?? null;
+      return playerMagiaThreatCard() ?? player.wall.find((c) => c && c.faceUp) ?? null;
     }
     if (def.id === "full_house") {
-      return player.wall.find((c) => c) ?? null;
+      return playerMagiaThreatCard() ?? player.wall.find((c) => c && c.faceUp) ?? player.wall.find((c) => c) ?? null;
     }
     return null;
   }
@@ -723,6 +798,33 @@
     const pool = faceUp.length ? faceUp : good;
     return pool[Math.floor(Math.random() * pool.length)].i;
   }
+  function findBigBangSetup() {
+    const cpu = GameState.cpu;
+    const player = GameState.player;
+    const diff = getCpuDifficulty();
+    const wall = cpu.wall;
+    const faceUpElems = wall.filter((c) => c && c.faceUp).map((c) => c.element);
+    for (const elem of BASIC_ELEMS2) {
+      if (faceUpElems.filter((e) => e === elem).length !== 4) continue;
+      const fifthIdx = wall.findIndex((c) => !(c && c.faceUp && c.element === elem));
+      if (fifthIdx === -1) continue;
+      const fifth = wall[fifthIdx];
+      if (fifth && !fifth.faceUp && fifth.element === elem) {
+        return { type: "3-1", index: fifthIdx };
+      }
+      const handIdx = cpu.hand.findIndex((c) => c.element === elem);
+      if (handIdx === -1) continue;
+      if (!fifth) {
+        return { type: "3-3", handIndex: handIdx, wallIndex: fifthIdx, faceUp: true };
+      }
+      if (diff.id === "mercenary") continue;
+      if (cpu.hand.length < 5) continue;
+      const release = fifth.element === "light" || fifth.element === "dark" ? 2 : 1;
+      if (player.castle.length - release <= 0) continue;
+      return { type: "3-3", handIndex: handIdx, wallIndex: fifthIdx, faceUp: true };
+    }
+    return null;
+  }
   function findPlace33() {
     const cpu = GameState.cpu;
     if (cpu.hand.length === 0) return null;
@@ -736,15 +838,24 @@
       return { handIndex: Math.floor(Math.random() * cpu.hand.length), wallIndex: slot, faceUp: false };
     }
     if (getCpuDifficulty().aggressive33) {
+      const candidates = [];
       for (let i = 0; i < wall.length; i++) {
         const existing = wall[i];
-        if (!existing || !existing.faceUp) continue;
+        if (!existing) continue;
         if (existing.element === "light" || existing.element === "dark") continue;
         const sameCount = faceUpElems.filter((e) => e === existing.element).length;
         const handMatch = cpu.hand.findIndex((c) => c.element === existing.element);
-        if (sameCount >= 2 && handMatch !== -1) {
-          return { handIndex: handMatch, wallIndex: i, faceUp: true };
+        if (sameCount < 2 || handMatch === -1) continue;
+        for (let j = 0; j < wall.length; j++) {
+          const victim = wall[j];
+          if (!victim) continue;
+          if (victim.faceUp && victim.element === existing.element) continue;
+          if (victim.element === "light" || victim.element === "dark") continue;
+          candidates.push({ handIndex: handMatch, wallIndex: j, faceUp: true });
         }
+      }
+      if (candidates.length > 0 && GameState.player.castle.length - 1 > 0) {
+        return candidates[Math.floor(Math.random() * candidates.length)];
       }
     }
     return null;
@@ -765,22 +876,11 @@
     const cpuElem = cpu.battle?.element ?? null;
     const playerElem = player.battle?.faceUp ? player.battle.element : null;
     const affinity = cpuElem && playerElem ? getAffinity2(cpuElem, playerElem) : "neutral";
-    let magia = null;
-    const candidate = cpuFindMagia();
-    if (candidate && canAffordMagia(candidate.def, "cpu")) {
-      const { def } = candidate;
-      const isHighValue = ["five_card", "four_card", "full_house", "straight"].includes(def.id);
-      const isDefensive = ["two_pair", "three_card"].includes(def.id);
-      const isOnePair = def.id === "one_pair";
-      let use = false;
-      if (isHighValue) use = Math.random() < diff.magiaChance;
-      else if (isDefensive) use = (diff.defensiveMagia === "any" || affinity === "unfavorable") && Math.random() < diff.magiaChance;
-      else if (isOnePair) use = diff.useOnePair && Math.random() < diff.onePairChance;
-      if (use) {
-        const target = def.needsTarget ? cpuChooseTarget(def) : null;
-        if (!def.needsTarget || target) magia = { def, target };
-      }
+    const setup = findBigBangSetup();
+    if (setup) {
+      return { magia: null, action: setup, shouldBattle: false };
     }
+    const magia = cpuPickMagia(affinity);
     let action = null;
     let shouldBattle = false;
     if (affinity === "favorable" && cpu.battle && player.battle) {
@@ -818,6 +918,7 @@
   }
   function cpuUseMagia({ def, target }) {
     executeMagia(def, target, "cpu");
+    GameState.cpuMagiaUsedThisTurn = def.id;
   }
   function cpuPlace33(handIndex, wallIndex, faceUp) {
     const c = GameState.cpu;
@@ -963,6 +1064,8 @@
     GameState.actionUsed = false;
     GameState.battleRolls = null;
     GameState.pendingBattleResult = null;
+    GameState.cpuMagiaUsedLastTurn = GameState.cpuMagiaUsedThisTurn;
+    GameState.cpuMagiaUsedThisTurn = null;
     if (!GameState.cpu.battle) cpuTakeFromWall();
     if (willRefill("cpu")) BattleLog.add("CPU\uFF1ADECK\u304C0\u679A\u306E\u305F\u3081DISCARD\u3092\u30B7\u30E3\u30C3\u30D5\u30EB\u3057\u3066\u88DC\u586B", "info");
     const drew = GameState.drawCard("cpu");
@@ -998,6 +1101,14 @@
       let line = `CPU\uFF1A${actionText}`;
       if (placeRelease > 0) line += `\uFF08\u3042\u306A\u305F\u306ECASTLE\u304B\u3089${placeRelease}\u679A\u624B\u672D\u3078\uFF09`;
       BattleLog.add(line, "cpu");
+    }
+    let postMagia = null;
+    if (!magia) {
+      postMagia = cpuDecidePostActionMagia();
+      if (postMagia) {
+        cpuUseMagia(postMagia);
+        BattleLog.add(`CPU\uFF1ACASTLE MAGIA\u300C${postMagia.def.name}\uFF08${postMagia.def.effectName}\uFF09\u300D\u3092\u767A\u52D5\uFF01`, "cpu");
+      }
     }
     _renderBoard?.();
     if (shouldBattle && !GameState.actionUsed && GameState.cpu.battle && GameState.player.battle) {

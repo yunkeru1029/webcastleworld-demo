@@ -1,5 +1,11 @@
 import { GameState } from './state.js';
 
+// 光・闇は CASTLE MAGIA を発動できない（バトルで有利な代わり）。
+// 同じ属性で揃える役は火・水・草のみ。ストレート（全て異なる属性）は
+// 5属性すべてを使うため光・闇を含む。
+const BASIC_ELEMS = ['fire', 'water', 'plant'];
+const isBasic = (elem) => BASIC_ELEMS.includes(elem);
+
 // ── MAGIA definitions (ordered highest → lowest priority) ──────────────────
 // check(cards): cards = array of selected face-up wall cards
 export const MAGIA_DEFS = [
@@ -27,6 +33,7 @@ export const MAGIA_DEFS = [
     check(cards) {
       if (cards.length !== 4) return false;
       const elem = cards[0].element;
+      if (!isBasic(elem)) return false;
       return cards.every(c => c.element === elem);
     },
   },
@@ -42,7 +49,8 @@ export const MAGIA_DEFS = [
       const counts = {};
       for (const c of cards) counts[c.element] = (counts[c.element] || 0) + 1;
       const vals = Object.values(counts).sort((a, b) => b - a);
-      return vals.length === 2 && vals[0] === 3 && vals[1] === 2;
+      if (!(vals.length === 2 && vals[0] === 3 && vals[1] === 2)) return false;
+      return Object.keys(counts).every(isBasic);
     },
   },
   {
@@ -67,6 +75,7 @@ export const MAGIA_DEFS = [
     check(cards) {
       if (cards.length !== 3) return false;
       const elem = cards[0].element;
+      if (!isBasic(elem)) return false;
       return cards.every(c => c.element === elem);
     },
   },
@@ -82,7 +91,8 @@ export const MAGIA_DEFS = [
       const counts = {};
       for (const c of cards) counts[c.element] = (counts[c.element] || 0) + 1;
       const vals = Object.values(counts);
-      return vals.length === 2 && vals.every(v => v === 2);
+      if (!(vals.length === 2 && vals.every(v => v === 2))) return false;
+      return Object.keys(counts).every(isBasic);
     },
   },
   {
@@ -94,6 +104,7 @@ export const MAGIA_DEFS = [
     needsTarget: false,
     check(cards) {
       if (cards.length !== 2) return false;
+      if (!isBasic(cards[0].element)) return false;
       return cards[0].element === cards[1].element;
     },
   },
@@ -128,10 +139,10 @@ export function checkMagiaOptions(selectedCards) {
     if (def.check(selectedCards)) matches.push(def);
   }
 
-  // 4枚同属性 → 2ペアも選択肢に追加
+  // 4枚同属性（火・水・草のみ）→ 2ペアも選択肢に追加
   if (selectedCards.length === 4) {
     const allSame = selectedCards.every(c => c.element === selectedCards[0].element);
-    if (allSame && !matches.some(d => d.id === 'two_pair')) {
+    if (allSame && isBasic(selectedCards[0].element) && !matches.some(d => d.id === 'two_pair')) {
       matches.push(MAGIA_DEFS.find(d => d.id === 'two_pair'));
     }
   }

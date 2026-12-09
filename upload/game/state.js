@@ -89,6 +89,8 @@ const GameState = {
   pendingBattleResult: null, // 'player' | 'cpu' | 'draw' | null
   magiaUsedThisTurn: null,   // magia id used this turn, or null
   magiaUsedLastTurn: null,   // magia id used last turn (blocked next turn)
+  cpuMagiaUsedThisTurn: null, // CPU version of the above (tracked separately:
+  cpuMagiaUsedLastTurn: null, // CPU using a magia must not block the player's)
 
   init(playerCounts, cpuCounts, playerLv2Counts = {}) {
     cardIdCounter = 0;
@@ -99,6 +101,8 @@ const GameState = {
     this.pendingBattleResult = null;
     this.magiaUsedThisTurn = null;
     this.magiaUsedLastTurn = null;
+    this.cpuMagiaUsedThisTurn = null;
+    this.cpuMagiaUsedLastTurn = null;
 
     const playerDeck = buildDeck(playerCounts, playerLv2Counts);
     const cpuDeck    = buildDeck(cpuCounts || { fire: 6, water: 6, plant: 6, light: 6, dark: 6 });

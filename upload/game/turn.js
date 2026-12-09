@@ -1,6 +1,6 @@
 import { GameState, ELEMENTS } from './state.js';
 import { resolveBattle } from './battle.js';
-import { cpuDecide, cpuUseMagia, cpuPlace33, cpuSwap32, describeCpuAction } from './cpu.js';
+import { cpuDecide, cpuUseMagia, cpuPlace33, cpuSwap32, describeCpuAction, cpuDecidePostActionMagia } from './cpu.js';
 import { BattleLog } from './log.js';
 
 let _renderBoard = null;
@@ -81,6 +81,9 @@ function doCpuTurn() {
   GameState.actionUsed = false;
   GameState.battleRolls = null;
   GameState.pendingBattleResult = null;
+  // Rotate the CPU's own MAGIA tracking (same-effect-next-turn rule).
+  GameState.cpuMagiaUsedLastTurn = GameState.cpuMagiaUsedThisTurn;
+  GameState.cpuMagiaUsedThisTurn = null;
 
   if (!GameState.cpu.battle) cpuTakeFromWall();
   if (willRefill('cpu')) BattleLog.add('CPU：DECKが0枚のためDISCARDをシャッフルして補填', 'info');
@@ -126,6 +129,19 @@ function doCpuTurn() {
     let line = `CPU：${actionText}`;
     if (placeRelease > 0) line += `（あなたのCASTLEから${placeRelease}枚手札へ）`;
     BattleLog.add(line, 'cpu');
+  }
+
+  // Post-action MAGIA: if the action completed a strong MAGIA set
+  // (e.g. a Big Bang setup), activate it now. MAGIA is separate from
+  // the one action per turn, and only one MAGIA per turn is allowed,
+  // so this only runs when no MAGIA was used at the start of the turn.
+  let postMagia = null;
+  if (!magia) {
+    postMagia = cpuDecidePostActionMagia();
+    if (postMagia) {
+      cpuUseMagia(postMagia);
+      BattleLog.add(`CPU：CASTLE MAGIA「${postMagia.def.name}（${postMagia.def.effectName}）」を発動！`, 'cpu');
+    }
   }
 
   _renderBoard?.();
