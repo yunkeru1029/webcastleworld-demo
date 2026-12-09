@@ -727,7 +727,7 @@
       case "five_card":
         return Math.random() < diff.magiaChance;
       case "four_card":
-        return player.castle.length <= 4 && Math.random() < diff.magiaChance;
+        return (player.castle.length <= 4 || cpu.castle.length - player.castle.length >= 2) && Math.random() < diff.magiaChance;
       case "full_house": {
         const badBattle = player.battle?.faceUp && affinity === "unfavorable";
         return (badBattle || playerMagiaThreatCard()) && Math.random() < diff.magiaChance;
@@ -1055,6 +1055,7 @@
     return true;
   }
   function endPlayerTurn() {
+    if (GameState.phase === "cpu") return;
     GameState.phase = "cpu";
     _renderBoard?.();
     setTimeout(doCpuTurn, 1200);
@@ -5899,7 +5900,7 @@
       btn.onclick = advance;
       return;
     }
-    if (GameState.turn === "cpu") {
+    if (GameState.turn === "cpu" || GameState.phase === "cpu") {
       btn.textContent = "WAITING...";
       btn.className = "center-btn btn-waiting";
       btn.onclick = null;

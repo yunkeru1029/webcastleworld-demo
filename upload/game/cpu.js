@@ -140,9 +140,12 @@ function shouldUseMagia(def, affinity) {
       // Big Bang releases 3 from your own castle — always worth it.
       return Math.random() < diff.magiaChance;
     case 'four_card':
-      // Pushes up to 2 cards back into the enemy castle: only worth it
-      // while the enemy is close to winning (castle low).
-      return player.castle.length <= 4 && Math.random() < diff.magiaChance;
+      // Pushes up to 2 cards back into the enemy castle: worth it while
+      // the enemy is close to winning (castle low), or when the CPU is
+      // considerably behind in the castle race (gap of 2+).
+      return (player.castle.length <= 4
+        || cpu.castle.length - player.castle.length >= 2)
+        && Math.random() < diff.magiaChance;
     case 'full_house': {
       // Swap the enemy battle card away when it beats yours, or break
       // an enemy MAGIA setup on their wall.
