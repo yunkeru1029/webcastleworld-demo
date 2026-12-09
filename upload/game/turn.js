@@ -139,7 +139,8 @@ function doCpuTurn() {
 
   _renderBoard?.();
 
-  if (shouldBattle && GameState.cpu.battle && GameState.player.battle) {
+  if (shouldBattle && !GameState.actionUsed && GameState.cpu.battle && GameState.player.battle) {
+    // actionUsed guard: a flip/swap/place this turn forbids battling (one action per turn)
     const pElem = GameState.player.battle.element;
     const cElem = GameState.cpu.battle.element;
     BattleLog.add('CPU：バトル宣言！', 'cpu');

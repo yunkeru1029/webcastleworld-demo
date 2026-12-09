@@ -807,12 +807,14 @@
         const place = findPlace33();
         if (place) {
           action = { type: "3-3", ...place };
-          if (cpu.battle && player.battle) shouldBattle = true;
-          return { magia, action, shouldBattle };
+          return { magia, action, shouldBattle: false };
         }
       }
       const flipped = tryFlip31(diff);
-      if (flipped) action = flipped;
+      if (flipped) {
+        action = flipped;
+        return { magia, action, shouldBattle: false };
+      }
       if (cpu.battle && player.battle) shouldBattle = true;
     }
     return { magia, action, shouldBattle };
@@ -1011,7 +1013,7 @@
       BattleLog.add(line, "cpu");
     }
     _renderBoard?.();
-    if (shouldBattle && GameState.cpu.battle && GameState.player.battle) {
+    if (shouldBattle && !GameState.actionUsed && GameState.cpu.battle && GameState.player.battle) {
       const pElem = GameState.player.battle.element;
       const cElem = GameState.cpu.battle.element;
       BattleLog.add("CPU\uFF1A\u30D0\u30C8\u30EB\u5BA3\u8A00\uFF01", "cpu");

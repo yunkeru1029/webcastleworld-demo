@@ -260,17 +260,21 @@ export function cpuDecide() {
     // No other option → accept the bad battle
     if (cpu.battle && player.battle) shouldBattle = true;
   } else {
-    // Neutral: build (3-3), then flip (3-1), then battle
+    // Neutral: build (3-3), then flip (3-1), then battle.
+    // One action per turn: an action (3-3/3-1) and a battle can never
+    // happen in the same turn — flip/place OR battle, never both.
     if (Math.random() < diff.place33) {
       const place = findPlace33();
       if (place) {
         action = { type: '3-3', ...place };
-        if (cpu.battle && player.battle) shouldBattle = true;
-        return { magia, action, shouldBattle };
+        return { magia, action, shouldBattle: false };
       }
     }
     const flipped = tryFlip31(diff);
-    if (flipped) action = flipped;
+    if (flipped) {
+      action = flipped;
+      return { magia, action, shouldBattle: false };
+    }
     if (cpu.battle && player.battle) shouldBattle = true;
   }
 
