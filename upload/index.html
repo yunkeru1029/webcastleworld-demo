@@ -103,6 +103,16 @@
           <button id="howto-btn" class="title-btn btn-secondary" type="button">あそびかた</button>
           <button id="guide-toggle-btn" class="title-btn btn-secondary guide-toggle-btn" type="button" aria-pressed="true">ガイド：ON</button>
         </div>
+        <!-- CPU difficulty (Batch 3, item A) -->
+        <div class="difficulty-select" id="difficulty-select">
+          <div class="difficulty-label">CPUの強さ</div>
+          <div class="difficulty-btns" role="group" aria-label="CPUの強さ">
+            <button type="button" class="difficulty-btn" data-difficulty="mercenary">傭兵</button>
+            <button type="button" class="difficulty-btn" data-difficulty="knight">騎士</button>
+            <button type="button" class="difficulty-btn" data-difficulty="general">将軍</button>
+          </div>
+          <div class="difficulty-desc" id="difficulty-desc"></div>
+        </div>
       </div>
     </div>
   </div>
@@ -260,9 +270,11 @@
         <div class="center-bar-rail" aria-hidden="true"></div>
         <div class="center-bar-controls">
           <div id="action-indicator" class="action-indicator" style="display:none"></div>
+          <div id="cpu-thinking" class="cpu-thinking" style="display:none">CPU考え中…</div>
           <button id="center-btn"     class="center-btn btn-battle">GO TO BATTLE</button>
           <button id="center-btn-alt" class="center-btn btn-magia"  style="display:none"></button>
           <button id="turn-end-btn"   class="center-btn btn-end"    style="display:none">TURN END</button>
+          <button id="battle-log-btn" class="howto-fab log-fab" type="button" aria-label="対戦ログを開く" title="対戦ログ">📜</button>
           <button id="game-howto-btn" class="howto-fab" type="button" aria-label="あそびかたを開く" title="あそびかた">？</button>
         </div>
       </div>
@@ -291,6 +303,17 @@
             <div id="player-discard" class="zone stack-zone"></div>
           </div>
         </div>
+      </div>
+
+      <!-- Battle log drawer (Batch 3, item 17) -->
+      <div id="battle-log-panel" class="battle-log-panel" aria-label="対戦ログ">
+        <div class="battle-log-header">
+          <span class="battle-log-title">対戦ログ</span>
+          <span class="battle-log-cpu" id="battle-log-cpu">CPU：騎士</span>
+          <span class="battle-log-thinking" id="battle-log-thinking" style="display:none">考え中…</span>
+          <button id="battle-log-close-btn" class="battle-log-close" type="button" aria-label="ログを閉じる">✕</button>
+        </div>
+        <ul id="battle-log-list" class="battle-log-list"></ul>
       </div>
 
       <!-- Persistent VFX Layers (Canvas 2D Particles + DOM Ghosts/Banners) -->

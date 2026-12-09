@@ -5464,3 +5464,197 @@ html, body {
   white-space: nowrap;
 }
 .castle-header-cpu .castle-win-hint { color: #e3c8ff; }
+
+/* ══════════════════════════════════════════════════════════════════════
+   Batch 3 — CPU改善（13・17・A・F）
+   ══════════════════════════════════════════════════════════════════════ */
+
+/* ── CPU difficulty selector (title screen, item A) ── */
+.difficulty-select {
+  margin-top: clamp(10px, 1.6vh, 18px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(5px, 0.8vh, 9px);
+}
+.difficulty-label {
+  font-family: var(--font-display, serif);
+  font-size: clamp(10px, 1.4vh, 13px);
+  font-weight: 800;
+  letter-spacing: 0.28em;
+  color: var(--gold-pale, #f5d98e);
+  text-shadow: 0 1px 3px #000;
+}
+.difficulty-btns {
+  display: flex;
+  gap: clamp(6px, 1vw, 12px);
+}
+.difficulty-btn {
+  min-width: clamp(64px, 9vw, 96px);
+  padding: clamp(6px, 0.9vh, 10px) clamp(10px, 1.6vw, 18px);
+  border-radius: 999px;
+  border: 1.5px solid rgba(212, 175, 55, 0.45);
+  background: rgba(9, 12, 24, 0.85);
+  color: var(--ivory, #f8eed6);
+  font-family: var(--font-display, serif);
+  font-size: clamp(13px, 1.9vh, 17px);
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  cursor: pointer;
+  transition: filter 0.12s ease, box-shadow 0.12s ease, background 0.12s ease;
+}
+@media (hover: hover) {
+  .difficulty-btn:hover { filter: brightness(1.2); }
+}
+.difficulty-btn.is-active {
+  background: linear-gradient(180deg, #ffe89a 0%, #d8a22a 60%, #a57012 100%);
+  border-color: var(--gold-pale, #f5d98e);
+  color: #161105;
+  box-shadow: 0 0 16px rgba(212, 175, 55, 0.55);
+  text-shadow: 0 1px 0 rgba(255, 250, 226, 0.55);
+}
+.difficulty-desc {
+  min-height: 1.3em;
+  font-size: clamp(10px, 1.4vh, 13px);
+  color: var(--ivory-muted, #cfc2a3);
+  text-shadow: 0 1px 3px #000;
+  text-align: center;
+}
+
+/* ── "CPU考え中…" indicator (item 17) ── */
+.cpu-thinking {
+  flex-shrink: 0;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(216, 152, 255, 0.55);
+  background: rgba(40, 16, 64, 0.85);
+  color: #e3c8ff;
+  font-family: var(--font-ui, sans-serif);
+  font-size: clamp(10px, 1.4vh, 13px);
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  animation: cpu-thinking-pulse 1.1s ease-in-out infinite;
+}
+@keyframes cpu-thinking-pulse {
+  0%, 100% { opacity: 0.65; }
+  50% { opacity: 1; }
+}
+
+/* ── Battle log drawer (item 17) ── */
+.log-fab { font-size: clamp(13px, 1.9vh, 17px); }
+.battle-log-panel {
+  position: absolute;
+  top: clamp(6px, 1vh, 12px);
+  right: clamp(6px, 1vw, 14px);
+  bottom: clamp(6px, 1vh, 12px);
+  width: min(340px, 86vw);
+  z-index: 210;
+  display: none;
+  flex-direction: column;
+  border-radius: 12px;
+  border: 1.5px solid rgba(212, 175, 55, 0.5);
+  background: rgba(8, 11, 22, 0.96);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.8), 0 0 24px rgba(212, 175, 55, 0.25);
+  overflow: hidden;
+}
+.battle-log-panel.is-open { display: flex; }
+.battle-log-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid rgba(212, 175, 55, 0.3);
+  background: linear-gradient(180deg, rgba(20, 25, 44, 0.97), rgba(8, 11, 22, 0.98));
+}
+.battle-log-title {
+  font-family: var(--font-display, serif);
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  color: var(--gold-pale, #f5d98e);
+}
+.battle-log-cpu {
+  font-size: 11px;
+  font-weight: 700;
+  color: #e3c8ff;
+}
+.battle-log-thinking {
+  font-size: 11px;
+  font-weight: 800;
+  color: #e3c8ff;
+  animation: cpu-thinking-pulse 1.1s ease-in-out infinite;
+}
+.battle-log-close {
+  margin-left: auto;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 1px solid rgba(207, 194, 163, 0.4);
+  background: rgba(56, 62, 78, 0.9);
+  color: var(--ivory, #f8eed6);
+  font-size: 13px;
+  font-weight: 900;
+  line-height: 1;
+  cursor: pointer;
+}
+.battle-log-list {
+  flex: 1;
+  margin: 0;
+  padding: 8px 10px;
+  list-style: none;
+  overflow-y: auto;
+  font-family: var(--font-ui, sans-serif);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.battle-log-entry { padding: 3px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
+.battle-log-entry.log-player { color: #ffe58a; }
+.battle-log-entry.log-cpu { color: #d8b4ff; }
+.battle-log-entry.log-battle { color: #ffb08a; font-weight: 700; }
+.battle-log-entry.log-info { color: #9fb4d8; }
+
+/* ── CLASH result (item F) ── */
+.center-btn.btn-clash {
+  background: linear-gradient(180deg, #ffe89a 0%, #d8a22a 55%, #8a5a10 100%);
+  color: #161105;
+  border-color: var(--gold-pale, #f5d98e);
+  text-shadow: 0 1px 0 rgba(255, 250, 226, 0.6);
+  box-shadow: 0 0 3vh rgba(255, 216, 106, 0.85);
+  animation: clash-glow 0.9s ease-in-out infinite;
+}
+@keyframes clash-glow {
+  0%, 100% { box-shadow: 0 0 2vh rgba(255, 216, 106, 0.55); }
+  50% { box-shadow: 0 0 4.5vh rgba(255, 216, 106, 0.95); }
+}
+.vfx-clash-banner {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 300;
+  font-family: var(--font-display, serif);
+  font-size: clamp(40px, 9vh, 84px);
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  color: #ffe89a;
+  text-shadow:
+    0 0 18px rgba(255, 216, 106, 0.95),
+    0 0 48px rgba(255, 170, 40, 0.7),
+    0 3px 0 rgba(0, 0, 0, 0.85);
+  pointer-events: none;
+  animation: clash-banner-pop 1.8s ease-out forwards;
+}
+@keyframes clash-banner-pop {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.6); }
+  18% { opacity: 1; transform: translate(-50%, -50%) scale(1.12); }
+  30% { transform: translate(-50%, -50%) scale(1); }
+  75% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.05); }
+}
+
+/* Small landscape screens: keep the log drawer usable */
+@media (max-height: 500px) {
+  .battle-log-panel { width: min(300px, 80vw); }
+  .battle-log-list { font-size: 11px; }
+}

@@ -598,6 +598,57 @@
   }
 
   // game/cpu.js
+  var CPU_DIFFICULTIES = {
+    mercenary: {
+      id: "mercenary",
+      label: "\u50AD\u5175",
+      desc: "\u521D\u5FC3\u8005\u5411\u3051\u3002MAGIA\u306F\u3081\u3063\u305F\u306B\u4F7F\u308F\u305A\u3001\u306E\u3093\u3073\u308A\u6226\u3046\u3002",
+      flipChance: 0.35,
+      magiaChance: 0.4,
+      useOnePair: false,
+      onePairChance: 0,
+      defensiveMagia: "unfavorable",
+      place33: 0.25,
+      swap32: 0.3,
+      aggressive33: false
+    },
+    knight: {
+      id: "knight",
+      label: "\u9A0E\u58EB",
+      desc: "\u30D0\u30E9\u30F3\u30B9\u578B\u3002MAGIA\u30FB\u914D\u7F6E\u30FB\u5165\u308C\u66FF\u3048\u3092\u307B\u3069\u3088\u304F\u4F7F\u3046\u3002",
+      flipChance: 0.8,
+      magiaChance: 0.85,
+      useOnePair: true,
+      onePairChance: 0.4,
+      defensiveMagia: "any",
+      place33: 0.6,
+      swap32: 0.7,
+      aggressive33: false
+    },
+    general: {
+      id: "general",
+      label: "\u5C06\u8ECD",
+      desc: "\u624B\u5F37\u3044\u3002MAGIA\u3092\u7A4D\u6975\u7684\u306B\u4F7F\u3044\u3001\u4E0D\u5229\u306ABATTLE\u306F\u907F\u3051\u308B\u3002",
+      flipChance: 0.95,
+      magiaChance: 1,
+      useOnePair: true,
+      onePairChance: 0.8,
+      defensiveMagia: "any",
+      place33: 0.85,
+      swap32: 1,
+      aggressive33: true
+    }
+  };
+  var cpuDifficultyId = "knight";
+  function setCpuDifficulty(id) {
+    if (CPU_DIFFICULTIES[id]) cpuDifficultyId = id;
+  }
+  function getCpuDifficulty() {
+    return CPU_DIFFICULTIES[cpuDifficultyId];
+  }
+  function elemLabel(elem) {
+    return ELEMENTS[elem]?.label || elem;
+  }
   function getAffinity2(cpuElem, playerElem) {
     const LIGHT_DARK3 = ["light", "dark"];
     const BASIC3 = ["fire", "water", "plant"];
@@ -659,9 +710,58 @@
     }
     return null;
   }
+  function findSwapCandidate(playerElem) {
+    if (!playerElem) return null;
+    const diff = getCpuDifficulty();
+    const scored = GameState.cpu.wall.map((c, i) => ({ c, i })).filter((x) => x.c);
+    const good = scored.filter(({ c }) => {
+      const a = getAffinity2(c.element, playerElem);
+      return a === "favorable" || diff.id === "general" && a === "neutral";
+    });
+    if (good.length === 0) return null;
+    const faceUp = good.filter(({ c }) => c.faceUp);
+    const pool = faceUp.length ? faceUp : good;
+    return pool[Math.floor(Math.random() * pool.length)].i;
+  }
+  function findPlace33() {
+    const cpu = GameState.cpu;
+    if (cpu.hand.length === 0) return null;
+    const wall = cpu.wall;
+    const faceUpElems = wall.filter((c) => c && c.faceUp).map((c) => c.element);
+    const emptySlots = wall.map((c, i) => ({ c, i })).filter((x) => !x.c).map((x) => x.i);
+    if (emptySlots.length > 0) {
+      const slot = emptySlots[0];
+      const matchIdx = cpu.hand.findIndex((c) => faceUpElems.includes(c.element));
+      if (matchIdx !== -1) return { handIndex: matchIdx, wallIndex: slot, faceUp: true };
+      return { handIndex: Math.floor(Math.random() * cpu.hand.length), wallIndex: slot, faceUp: false };
+    }
+    if (getCpuDifficulty().aggressive33) {
+      for (let i = 0; i < wall.length; i++) {
+        const existing = wall[i];
+        if (!existing || !existing.faceUp) continue;
+        if (existing.element === "light" || existing.element === "dark") continue;
+        const sameCount = faceUpElems.filter((e) => e === existing.element).length;
+        const handMatch = cpu.hand.findIndex((c) => c.element === existing.element);
+        if (sameCount >= 2 && handMatch !== -1) {
+          return { handIndex: handMatch, wallIndex: i, faceUp: true };
+        }
+      }
+    }
+    return null;
+  }
+  function tryFlip31(diff) {
+    const faceDownSlots = GameState.cpu.wall.map((c, i) => ({ c, i })).filter((x) => x.c && !x.c.faceUp);
+    if (faceDownSlots.length === 0 || Math.random() >= diff.flipChance) return null;
+    const faceUpElems = GameState.cpu.wall.filter((c) => c && c.faceUp).map((c) => c.element);
+    const matching = faceDownSlots.filter((x) => faceUpElems.includes(x.c.element));
+    const pool = matching.length ? matching : faceDownSlots;
+    const chosen = pool[Math.floor(Math.random() * pool.length)];
+    return { type: "3-1", index: chosen.i };
+  }
   function cpuDecide() {
     const cpu = GameState.cpu;
     const player = GameState.player;
+    const diff = getCpuDifficulty();
     const cpuElem = cpu.battle?.element ?? null;
     const playerElem = player.battle?.faceUp ? player.battle.element : null;
     const affinity = cpuElem && playerElem ? getAffinity2(cpuElem, playerElem) : "neutral";
@@ -671,8 +771,12 @@
       const { def } = candidate;
       const isHighValue = ["five_card", "four_card", "full_house", "straight"].includes(def.id);
       const isDefensive = ["two_pair", "three_card"].includes(def.id);
-      const shouldUseMagia = isHighValue || isDefensive && affinity === "unfavorable";
-      if (shouldUseMagia) {
+      const isOnePair = def.id === "one_pair";
+      let use = false;
+      if (isHighValue) use = Math.random() < diff.magiaChance;
+      else if (isDefensive) use = (diff.defensiveMagia === "any" || affinity === "unfavorable") && Math.random() < diff.magiaChance;
+      else if (isOnePair) use = diff.useOnePair && Math.random() < diff.onePairChance;
+      if (use) {
         const target = def.needsTarget ? cpuChooseTarget(def) : null;
         if (!def.needsTarget || target) magia = { def, target };
       }
@@ -684,16 +788,31 @@
     let shouldBattle = false;
     if (affinity === "favorable" && cpu.battle && player.battle) {
       shouldBattle = true;
-    } else if (affinity === "unfavorable" && !magia) {
-      const slot = cpu.wall.map((c, i) => ({ c, i })).find((x) => x.c && !x.c.faceUp);
-      if (slot) action = { type: "3-1", index: slot.i };
-      if (!action && cpu.battle && player.battle) shouldBattle = true;
-    } else {
-      const faceDownSlots = cpu.wall.map((c, i) => ({ c, i })).filter((x) => x.c && !x.c.faceUp);
-      if (faceDownSlots.length > 0 && Math.random() < 0.6) {
-        const chosen = faceDownSlots[Math.floor(Math.random() * faceDownSlots.length)];
-        action = { type: "3-1", index: chosen.i };
+    } else if (affinity === "unfavorable") {
+      if (cpu.battle && player.battle && Math.random() < diff.swap32) {
+        const swapIdx = findSwapCandidate(playerElem);
+        if (swapIdx !== null) {
+          return { magia, action: { type: "3-2", index: swapIdx }, shouldBattle: false };
+        }
       }
+      if (Math.random() < diff.place33) {
+        const place = findPlace33();
+        if (place) return { magia, action: { type: "3-3", ...place }, shouldBattle: false };
+      }
+      const flipped = tryFlip31(diff);
+      if (flipped) return { magia, action: flipped, shouldBattle: false };
+      if (cpu.battle && player.battle) shouldBattle = true;
+    } else {
+      if (Math.random() < diff.place33) {
+        const place = findPlace33();
+        if (place) {
+          action = { type: "3-3", ...place };
+          if (cpu.battle && player.battle) shouldBattle = true;
+          return { magia, action, shouldBattle };
+        }
+      }
+      const flipped = tryFlip31(diff);
+      if (flipped) action = flipped;
       if (cpu.battle && player.battle) shouldBattle = true;
     }
     return { magia, action, shouldBattle };
@@ -701,11 +820,99 @@
   function cpuUseMagia({ def, target }) {
     executeMagia(def, target, "cpu");
   }
+  function cpuPlace33(handIndex, wallIndex, faceUp) {
+    const c = GameState.cpu;
+    const handCard = c.hand[handIndex];
+    if (!handCard) return { success: false, releaseCount: 0 };
+    c.hand.splice(handIndex, 1);
+    let releaseCount = 0;
+    const existing = c.wall[wallIndex] ?? null;
+    if (existing) {
+      c.discard.push(existing);
+      handCard.faceUp = faceUp;
+      if (faceUp) {
+        releaseCount = existing.element === "light" || existing.element === "dark" ? 2 : 1;
+      }
+    } else {
+      handCard.faceUp = faceUp;
+    }
+    c.wall[wallIndex] = handCard;
+    if (releaseCount > 0) GameState.releaseFromCastle("player", releaseCount);
+    return { success: true, releaseCount };
+  }
+  function cpuSwap32(wallIndex) {
+    const c = GameState.cpu;
+    const wallCard = c.wall[wallIndex] ?? null;
+    const battleCard = c.battle ?? null;
+    c.battle = wallCard;
+    c.wall[wallIndex] = battleCard;
+  }
+  function describeCpuAction(action) {
+    if (!action) return null;
+    const cpu = GameState.cpu;
+    switch (action.type) {
+      case "flip_battle":
+        return "BATTLE\u30AB\u30FC\u30C9\u3092\u8868\u306B\u3057\u305F";
+      case "3-1": {
+        const c = cpu.wall[action.index];
+        return c ? `WALL\u306E${elemLabel(c.element)}\u3092\u8868\u306B\u3057\u305F` : "WALL\u306E\u30AB\u30FC\u30C9\u3092\u8868\u306B\u3057\u305F";
+      }
+      case "3-2": {
+        const c = cpu.battle;
+        return c ? `BATTLE\u3068WALL\u306E${elemLabel(c.element)}\u3092\u5165\u308C\u66FF\u3048\u305F` : "BATTLE\u3068WALL\u3092\u5165\u308C\u66FF\u3048\u305F";
+      }
+      case "3-3": {
+        const c = cpu.wall[action.wallIndex];
+        return c ? `\u624B\u672D\u306E${elemLabel(c.element)}\u3092WALL\u306B${action.faceUp ? "\u8868" : "\u88CF"}\u3067\u914D\u7F6E\u3057\u305F` : "\u624B\u672D\u3092WALL\u306B\u914D\u7F6E\u3057\u305F";
+      }
+      default:
+        return null;
+    }
+  }
+
+  // game/log.js
+  var MAX_ENTRIES = 40;
+  var BattleLog = {
+    entries: [],
+    _listeners: /* @__PURE__ */ new Set(),
+    add(text, kind = "info") {
+      this.entries.push({ text, kind, at: Date.now() });
+      if (this.entries.length > MAX_ENTRIES) {
+        this.entries.splice(0, this.entries.length - MAX_ENTRIES);
+      }
+      this._listeners.forEach((fn) => {
+        try {
+          fn();
+        } catch (e) {
+        }
+      });
+    },
+    clear() {
+      this.entries = [];
+      this._listeners.forEach((fn) => {
+        try {
+          fn();
+        } catch (e) {
+        }
+      });
+    },
+    subscribe(fn) {
+      this._listeners.add(fn);
+      return () => this._listeners.delete(fn);
+    }
+  };
 
   // game/turn.js
   var _renderBoard = null;
   function setRenderCallback(fn) {
     _renderBoard = fn;
+  }
+  function willRefill(side) {
+    const s = GameState[side];
+    return s.deck.length === 0 && s.discard.length > 0;
+  }
+  function elemLabel2(elem) {
+    return ELEMENTS[elem]?.label || elem;
   }
   function cpuTakeFromWall() {
     GameState.cpu.wall = GameState.cpu.wall.filter((c) => c);
@@ -725,7 +932,9 @@
       return;
     }
     GameState.phase = "action";
-    GameState.drawCard("player");
+    if (willRefill("player")) BattleLog.add("DECK\u304C0\u679A\u306E\u305F\u3081DISCARD\u3092\u30B7\u30E3\u30C3\u30D5\u30EB\u3057\u3066\u88DC\u586B", "info");
+    const drew = GameState.drawCard("player");
+    if (drew) BattleLog.add("\u3042\u306A\u305F\u306E\u30BF\u30FC\u30F3\uFF1A\u30AB\u30FC\u30C9\u30921\u679A\u5F15\u3044\u305F", "player");
     _renderBoard?.();
   }
   function completeBattleFill(wallIdx) {
@@ -733,11 +942,14 @@
     const wall = GameState.player.wall;
     const card = wall[wallIdx];
     if (!card) return false;
+    BattleLog.add(`BATTLE\u306BWALL\u306E${elemLabel2(card.element)}\u3092\u914D\u7F6E\u3057\u305F`, "player");
     GameState.player.battle = card;
     wall[wallIdx] = null;
     GameState.phase = "action";
     if (!GameState.actionUsed) {
-      GameState.drawCard("player");
+      if (willRefill("player")) BattleLog.add("DECK\u304C0\u679A\u306E\u305F\u3081DISCARD\u3092\u30B7\u30E3\u30C3\u30D5\u30EB\u3057\u3066\u88DC\u586B", "info");
+      const drew = GameState.drawCard("player");
+      if (drew) BattleLog.add("\u30AB\u30FC\u30C9\u30921\u679A\u5F15\u3044\u305F", "player");
     }
     _renderBoard?.();
     return true;
@@ -753,16 +965,22 @@
     GameState.battleRolls = null;
     GameState.pendingBattleResult = null;
     if (!GameState.cpu.battle) cpuTakeFromWall();
-    GameState.drawCard("cpu");
+    if (willRefill("cpu")) BattleLog.add("CPU\uFF1ADECK\u304C0\u679A\u306E\u305F\u3081DISCARD\u3092\u30B7\u30E3\u30C3\u30D5\u30EB\u3057\u3066\u88DC\u586B", "info");
+    const drew = GameState.drawCard("cpu");
+    if (drew) BattleLog.add("CPU\u306E\u30BF\u30FC\u30F3\uFF1A\u30AB\u30FC\u30C9\u30921\u679A\u5F15\u3044\u305F", "cpu");
     const winner = GameState.isGameOver();
     if (winner) {
       _renderBoard?.();
       return;
     }
     const { magia, action, shouldBattle } = cpuDecide();
-    if (magia) cpuUseMagia(magia);
+    if (magia) {
+      cpuUseMagia(magia);
+      BattleLog.add(`CPU\uFF1ACASTLE MAGIA\u300C${magia.def.name}\uFF08${magia.def.effectName}\uFF09\u300D\u3092\u767A\u52D5\uFF01`, "cpu");
+    }
     if (action?.type === "flip_battle") {
       GameState.cpu.battle.faceUp = true;
+      BattleLog.add("CPU\uFF1ABATTLE\u30AB\u30FC\u30C9\u3092\u8868\u306B\u3057\u305F", "cpu");
       _renderBoard?.();
       setTimeout(() => {
         GameState.turn = "player";
@@ -774,10 +992,38 @@
       GameState.cpu.wall[action.index].faceUp = true;
       GameState.actionUsed = true;
     }
+    if (action?.type === "3-2") {
+      cpuSwap32(action.index);
+      GameState.actionUsed = true;
+    }
+    let placeRelease = 0;
+    if (action?.type === "3-3") {
+      const res = cpuPlace33(action.handIndex, action.wallIndex, action.faceUp);
+      if (res.success) {
+        GameState.actionUsed = true;
+        placeRelease = res.releaseCount;
+      }
+    }
+    const actionText = describeCpuAction(action);
+    if (actionText) {
+      let line = `CPU\uFF1A${actionText}`;
+      if (placeRelease > 0) line += `\uFF08\u3042\u306A\u305F\u306ECASTLE\u304B\u3089${placeRelease}\u679A\u624B\u672D\u3078\uFF09`;
+      BattleLog.add(line, "cpu");
+    }
     _renderBoard?.();
     if (shouldBattle && GameState.cpu.battle && GameState.player.battle) {
+      const pElem = GameState.player.battle.element;
+      const cElem = GameState.cpu.battle.element;
+      BattleLog.add("CPU\uFF1A\u30D0\u30C8\u30EB\u5BA3\u8A00\uFF01", "cpu");
       setTimeout(() => {
-        resolveBattle();
+        const res = resolveBattle();
+        if (res) {
+          const outcomeText = res.outcome === "player" ? "\u3042\u306A\u305F\u306E\u52DD\u5229" : res.outcome === "cpu" ? "CPU\u306E\u52DD\u5229" : "\u5F15\u304D\u5206\u3051\uFF08CLASH\uFF09";
+          BattleLog.add(
+            `\u30D0\u30C8\u30EB\u7D50\u679C\uFF1A${elemLabel2(pElem)} ${res.playerRoll} vs ${elemLabel2(cElem)} ${res.cpuRoll} \u2014 ${outcomeText}`,
+            "battle"
+          );
+        }
         if (!GameState.cpu.battle) cpuTakeFromWall();
         _renderBoard?.();
         setTimeout(() => {
@@ -4973,6 +5219,35 @@
     btn.textContent = guideMode === "on" ? "\u30AC\u30A4\u30C9\uFF1AON" : "\u30AC\u30A4\u30C9\uFF1AOFF";
     btn.setAttribute("aria-pressed", guideMode === "on" ? "true" : "false");
   }
+  var CPU_DIFFICULTY_KEY = "wcw-cpu-difficulty";
+  var cpuDifficultyId2 = "knight";
+  try {
+    const saved = window.localStorage && localStorage.getItem(CPU_DIFFICULTY_KEY);
+    if (saved && CPU_DIFFICULTIES[saved]) cpuDifficultyId2 = saved;
+  } catch (e) {
+  }
+  function applyCpuDifficulty(id, { save = true } = {}) {
+    if (!CPU_DIFFICULTIES[id]) return;
+    cpuDifficultyId2 = id;
+    setCpuDifficulty(id);
+    if (save) {
+      try {
+        localStorage.setItem(CPU_DIFFICULTY_KEY, id);
+      } catch (e) {
+      }
+    }
+    document.querySelectorAll(".difficulty-btn").forEach((btn) => {
+      const active = btn.dataset.difficulty === id;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+    const desc = document.getElementById("difficulty-desc");
+    if (desc) desc.textContent = CPU_DIFFICULTIES[id].desc;
+  }
+  applyCpuDifficulty(cpuDifficultyId2, { save: false });
+  document.querySelectorAll(".difficulty-btn").forEach((btn) => {
+    btn.addEventListener("click", () => applyCpuDifficulty(btn.dataset.difficulty));
+  });
   var howtoReturnTo = "screen-title";
   function showHowto(from) {
     howtoReturnTo = from === "game" || from === "screen-game" ? "screen-game" : "screen-title";
@@ -5035,6 +5310,7 @@
     const selectedCards = selectedWallIndices.map((i) => GameState.player.wall[i]).filter(Boolean);
     setPendingMagiaCast({ side: "player", def, selectedWallIndices, selectedCards });
     executeMagia(def, card);
+    BattleLog.add(`CASTLE MAGIA\u300C${def.name}\uFF08${def.effectName}\uFF09\u300D\u3092\u767A\u52D5\uFF01`, "player");
     magiaTargetMode = null;
     clearMagiaSelection();
     endPlayerTurn();
@@ -5074,6 +5350,7 @@
         const selectedCards = selectedWallIndices.map((i) => GameState.player.wall[i]).filter(Boolean);
         setPendingMagiaCast({ side: "player", def, selectedWallIndices, selectedCards });
         executeMagia(def);
+        BattleLog.add(`CASTLE MAGIA\u300C${def.name}\uFF08${def.effectName}\uFF09\u300D\u3092\u767A\u52D5\uFF01`, "player");
         clearMagiaSelection();
         endPlayerTurn();
       };
@@ -5123,8 +5400,11 @@
   function startGame() {
     const cpuCounts = { fire: 6, water: 6, plant: 6, light: 6, dark: 6 };
     GameState.init(GameState.deckCounts, cpuCounts, GameState.deckLv2Counts);
+    setCpuDifficulty(cpuDifficultyId2);
     lastGuideKey = "";
     guideSetupShown = false;
+    BattleLog.clear();
+    BattleLog.add(`\u5BFE\u6226\u958B\u59CB\uFF01 CPU\u306F\u300C${getCpuDifficulty().label}\u300D`, "info");
     showScreen("screen-game");
     if (!interactionsInitialized) {
       initPlayerInteractions();
@@ -5333,6 +5613,46 @@
       el.classList.remove("is-used");
     }
   }
+  function logElemLabel(elem) {
+    return ELEMENTS[elem]?.label || elem;
+  }
+  function renderBattleLog() {
+    const list = document.getElementById("battle-log-list");
+    if (!list) return;
+    const entries = BattleLog.entries.slice(-8);
+    list.innerHTML = "";
+    for (const e of entries) {
+      const li = document.createElement("li");
+      li.className = `battle-log-entry log-${e.kind}`;
+      li.textContent = e.text;
+      list.appendChild(li);
+    }
+    list.scrollTop = list.scrollHeight;
+    const cpuName = document.getElementById("battle-log-cpu");
+    if (cpuName) cpuName.textContent = `CPU\uFF1A${getCpuDifficulty().label}`;
+  }
+  BattleLog.subscribe(renderBattleLog);
+  function updateCpuThinking() {
+    const thinking = (GameState.phase === "cpu" || GameState.turn === "cpu") && !GameState.isGameOver();
+    const el = document.getElementById("cpu-thinking");
+    if (el) el.style.display = thinking ? "" : "none";
+    const logThinking = document.getElementById("battle-log-thinking");
+    if (logThinking) logThinking.style.display = thinking ? "" : "none";
+  }
+  var clashBannerKey = null;
+  function showClashBanner() {
+    const rolls = GameState.battleRolls;
+    const key = rolls ? `${rolls.player}-${rolls.cpu}` : "";
+    if (!key || clashBannerKey === key) return;
+    clashBannerKey = key;
+    const host = document.getElementById("vfx-banner-host");
+    if (!host) return;
+    const b = document.createElement("div");
+    b.className = "vfx-clash-banner";
+    b.textContent = "CLASH\uFF01";
+    host.appendChild(b);
+    setTimeout(() => b.remove(), 1800);
+  }
   function buildBattleDetailFromState() {
     const rolls = GameState.battleRolls;
     const outcome = GameState.pendingBattleResult;
@@ -5454,6 +5774,31 @@
       btn.onclick = () => winner === "player" ? showWin() : showLose();
       return;
     }
+    if (GameState.pendingBattleResult) {
+      const r = GameState.pendingBattleResult;
+      const detail = buildBattleDetailFromState();
+      const lines = battleDetailLines(detail);
+      if (r === "draw") {
+        showClashBanner();
+        btn.innerHTML = `<span class="btn-main-text">CLASH\uFF01 \u25B6</span>` + (lines.calc ? `<span class="btn-sub">${lines.calc}</span>` : "") + (lines.release ? `<span class="btn-sub">${lines.release}</span>` : "");
+        btn.className = "center-btn btn-clash";
+      } else if (r === "player") {
+        btn.innerHTML = `<span class="btn-main-text">You Win!  \u25B6</span>` + (lines.calc ? `<span class="btn-sub">${lines.calc}</span>` : "") + (lines.release ? `<span class="btn-sub">${lines.release}</span>` : "");
+        btn.className = "center-btn btn-win";
+      } else {
+        btn.innerHTML = `<span class="btn-main-text">You Lose!  \u25B6</span>` + (lines.calc ? `<span class="btn-sub">${lines.calc}</span>` : "") + (lines.release ? `<span class="btn-sub">${lines.release}</span>` : "");
+        btn.className = "center-btn btn-lose";
+      }
+      const advance = () => {
+        if (!GameState.pendingBattleResult) return;
+        GameState.pendingBattleResult = null;
+        GameState.battleRolls = null;
+        clashBannerKey = null;
+        renderBoard();
+      };
+      btn.onclick = advance;
+      return;
+    }
     if (GameState.turn === "cpu") {
       btn.textContent = "WAITING...";
       btn.className = "center-btn btn-waiting";
@@ -5466,29 +5811,6 @@
     if (badge) badge.style.display = "";
     const cpuBadge = document.getElementById("cpu-turn-badge");
     if (cpuBadge) cpuBadge.style.display = "none";
-    if (GameState.pendingBattleResult) {
-      const r = GameState.pendingBattleResult;
-      const detail = buildBattleDetailFromState();
-      const lines = battleDetailLines(detail);
-      if (r === "draw") {
-        btn.innerHTML = `<span class="btn-main-text">DRAW  \u25B6</span>` + (lines.calc ? `<span class="btn-sub">${lines.calc}</span>` : "") + (lines.release ? `<span class="btn-sub">${lines.release}</span>` : "");
-        btn.className = "center-btn btn-waiting";
-      } else if (r === "player") {
-        btn.innerHTML = `<span class="btn-main-text">You Win!  \u25B6</span>` + (lines.calc ? `<span class="btn-sub">${lines.calc}</span>` : "") + (lines.release ? `<span class="btn-sub">${lines.release}</span>` : "");
-        btn.className = "center-btn btn-win";
-      } else {
-        btn.innerHTML = `<span class="btn-main-text">You Lose!  \u25B6</span>` + (lines.calc ? `<span class="btn-sub">${lines.calc}</span>` : "") + (lines.release ? `<span class="btn-sub">${lines.release}</span>` : "");
-        btn.className = "center-btn btn-lose";
-      }
-      const advance = () => {
-        if (!GameState.pendingBattleResult) return;
-        GameState.pendingBattleResult = null;
-        GameState.battleRolls = null;
-        renderBoard();
-      };
-      btn.onclick = advance;
-      return;
-    }
     if (GameState.phase === "fillBattle") {
       btn.innerHTML = `<span class="btn-main-text">Choose the battle card</span><span class="btn-sub">wall \u306E\u30AB\u30FC\u30C9\u3092\u30BF\u30C3\u30D7\u3057\u3066 battle \u3078\u914D\u7F6E</span>`;
       btn.className = "center-btn btn-prompt";
@@ -5541,7 +5863,16 @@
     btn.className = canBattle ? "center-btn btn-battle" : "center-btn btn-waiting";
     if (canBattle) {
       btn.onclick = () => {
-        resolveBattle();
+        const pElem = GameState.player.battle?.element;
+        const cElem = GameState.cpu.battle?.element;
+        const res = resolveBattle();
+        if (res) {
+          const outcomeText = res.outcome === "player" ? "\u3042\u306A\u305F\u306E\u52DD\u5229" : res.outcome === "cpu" ? "CPU\u306E\u52DD\u5229" : "\u5F15\u304D\u5206\u3051\uFF08CLASH\uFF09";
+          BattleLog.add(
+            `\u30D0\u30C8\u30EB\u5BA3\u8A00\uFF01 ${logElemLabel(pElem)} ${res.playerRoll} vs ${logElemLabel(cElem)} ${res.cpuRoll} \u2014 ${outcomeText}`,
+            "battle"
+          );
+        }
         GameState.actionUsed = true;
         renderBoard();
       };
@@ -5595,7 +5926,13 @@
     faceUpBtn.innerHTML = `\u8868\u3067\u914D\u7F6E${hint}`;
     faceUpBtn.onclick = (e) => {
       e.stopPropagation();
-      action33(handIndex, wallIndex, true);
+      const card = GameState.player.hand[handIndex];
+      const res = action33(handIndex, wallIndex, true);
+      if (res.success && card) {
+        let line = `\u624B\u672D\u306E${logElemLabel(card.element)}\u3092WALL\u306B\u8868\u3067\u914D\u7F6E\u3057\u305F`;
+        if (res.releaseCount > 0) line += `\uFF08CPU\u306ECASTLE\u304B\u3089${res.releaseCount}\u679A\u624B\u672D\u3078\uFF09`;
+        BattleLog.add(line, "player");
+      }
       renderBoard();
     };
     const faceDownBtn = document.createElement("button");
@@ -5603,7 +5940,11 @@
     faceDownBtn.textContent = "\u88CF\u3067\u914D\u7F6E";
     faceDownBtn.onclick = (e) => {
       e.stopPropagation();
-      action33(handIndex, wallIndex, false);
+      const card = GameState.player.hand[handIndex];
+      const res = action33(handIndex, wallIndex, false);
+      if (res.success && card) {
+        BattleLog.add(`\u624B\u672D\u306E${logElemLabel(card.element)}\u3092WALL\u306B\u88CF\u3067\u914D\u7F6E\u3057\u305F`, "player");
+      }
       renderBoard();
     };
     const cancelBtn = document.createElement("button");
@@ -5683,7 +6024,9 @@
           if (GameState.phase === "fillBattle") {
             completeBattleFill(dragState.index);
           } else if (canAct()) {
+            const wCard = GameState.player.wall[dragState.index];
             action32(dragState.index);
+            if (wCard) BattleLog.add(`BATTLE\u3068WALL\u306E${logElemLabel(wCard.element)}\u3092\u5165\u308C\u66FF\u3048\u305F`, "player");
             renderBoard();
           } else if (canFillBattle()) {
             const p = GameState.player;
@@ -5755,7 +6098,9 @@
             showToast(actionUsedReason());
             return;
           }
+          const wCard = GameState.player.wall[i];
           action32(i);
+          if (wCard) BattleLog.add(`BATTLE\u3068WALL\u306E${logElemLabel(wCard.element)}\u3092\u5165\u308C\u66FF\u3048\u305F`, "player");
           clearSelection();
           renderBoard();
           return;
@@ -5777,7 +6122,10 @@
           showToast(actionUsedReason());
           return;
         }
-        showFaceUpOverlay(slot, () => action31(i));
+        showFaceUpOverlay(slot, () => {
+          const c = GameState.player.wall[i];
+          if (action31(i) && c) BattleLog.add(`WALL\u306E${logElemLabel(c.element)}\u3092\u8868\u306B\u3057\u305F`, "player");
+        });
       }
     });
     battleEl.addEventListener("click", (e) => {
@@ -5790,7 +6138,9 @@
         }
         if (src.source === "wall") {
           if (canAct()) {
+            const wCard = GameState.player.wall[src.index];
             action32(src.index);
+            if (wCard) BattleLog.add(`BATTLE\u3068WALL\u306E${logElemLabel(wCard.element)}\u3092\u5165\u308C\u66FF\u3048\u305F`, "player");
             clearSelection();
             renderBoard();
             return;
@@ -5819,7 +6169,9 @@
           showToast(actionUsedReason());
           return;
         }
-        showFaceUpOverlay(battleEl, () => action31Battle());
+        showFaceUpOverlay(battleEl, () => {
+          if (action31Battle()) BattleLog.add("BATTLE\u30AB\u30FC\u30C9\u3092\u8868\u306B\u3057\u305F", "player");
+        });
       } else {
         if (!canAct()) {
           showToast(actionUsedReason());
@@ -5947,7 +6299,9 @@
         showToast(actionUsedReason());
         return;
       }
+      const wCard = GameState.player.wall[wallIdx];
       action32(wallIdx);
+      if (wCard) BattleLog.add(`BATTLE\u3068WALL\u306E${logElemLabel(wCard.element)}\u3092\u5165\u308C\u66FF\u3048\u305F`, "player");
       renderBoard();
     }
   }
@@ -6113,6 +6467,15 @@ https://game.webcastleworld.com`;
   });
   document.getElementById("game-howto-btn").addEventListener("click", () => showHowto("game"));
   syncGuideToggleBtn();
+  document.getElementById("battle-log-btn")?.addEventListener("click", () => {
+    const panel = document.getElementById("battle-log-panel");
+    if (!panel) return;
+    panel.classList.toggle("is-open");
+    if (panel.classList.contains("is-open")) renderBattleLog();
+  });
+  document.getElementById("battle-log-close-btn")?.addEventListener("click", () => {
+    document.getElementById("battle-log-panel")?.classList.remove("is-open");
+  });
   var fullscreenBtn = document.getElementById("fullscreen-btn");
   if (fullscreenBtn) {
     const isFs = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
@@ -6197,6 +6560,7 @@ https://game.webcastleworld.com`;
       else selectionState = null;
     }
     updateCenterBtn();
+    updateCpuThinking();
     updateGuideHint();
     emitPostRenderDiff(GameState, preVfxDom);
     const canShowCombo = GameState.turn === "player" && GameState.phase === "action" && GameState.magiaUsedThisTurn === null && magiaSelected.size >= 2;

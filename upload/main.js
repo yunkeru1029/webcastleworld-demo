@@ -5,6 +5,8 @@ import { startPlayerTurn, endPlayerTurn, completeBattleFill, setRenderCallback }
 import { canAct, action31, action31Battle, action32, action33, reorderHand, reorderWall } from './game/actions.js';
 import { resolveBattle } from './game/battle.js';
 import { checkMagia, checkMagiaOptions, canAffordMagia, isMagiaBlocked, executeMagia } from './game/magia.js';
+import { BattleLog } from './game/log.js';
+import { setCpuDifficulty, getCpuDifficulty, CPU_DIFFICULTIES } from './game/cpu.js';
 import { enhanceDeckBuilder, getElementEmblemPath } from './ui/outgame.js';
 import {
   getBattleAffinityPreview,
@@ -44,6 +46,32 @@ function syncGuideToggleBtn() {
   btn.textContent = guideMode === 'on' ? 'ガイド：ON' : 'ガイド：OFF';
   btn.setAttribute('aria-pressed', guideMode === 'on' ? 'true' : 'false');
 }
+
+// ── CPU difficulty (Batch 3, item A) ──────────────────────────────────────
+// 傭兵 / 騎士 / 将軍. Persisted in localStorage; defaults to 騎士.
+const CPU_DIFFICULTY_KEY = 'wcw-cpu-difficulty';
+let cpuDifficultyId = 'knight';
+try {
+  const saved = window.localStorage && localStorage.getItem(CPU_DIFFICULTY_KEY);
+  if (saved && CPU_DIFFICULTIES[saved]) cpuDifficultyId = saved;
+} catch (e) { /* storage unavailable: stay on knight */ }
+function applyCpuDifficulty(id, { save = true } = {}) {
+  if (!CPU_DIFFICULTIES[id]) return;
+  cpuDifficultyId = id;
+  setCpuDifficulty(id);
+  if (save) { try { localStorage.setItem(CPU_DIFFICULTY_KEY, id); } catch (e) {} }
+  document.querySelectorAll('.difficulty-btn').forEach(btn => {
+    const active = btn.dataset.difficulty === id;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+  const desc = document.getElementById('difficulty-desc');
+  if (desc) desc.textContent = CPU_DIFFICULTIES[id].desc;
+}
+applyCpuDifficulty(cpuDifficultyId, { save: false });
+document.querySelectorAll('.difficulty-btn').forEach(btn => {
+  btn.addEventListener('click', () => applyCpuDifficulty(btn.dataset.difficulty));
+});
 
 // ── How to Play screen (Batch 2, item 5) ──────────────────────────
 // Opens from the title screen or mid-game via the "？" button; closing
@@ -156,6 +184,7 @@ function onMagiaTargetSelected(card) {
   const selectedCards = selectedWallIndices.map(i => GameState.player.wall[i]).filter(Boolean);
   setPendingMagiaCast({ side: 'player', def, selectedWallIndices, selectedCards });
   executeMagia(def, card);
+  BattleLog.add(`CASTLE MAGIA「${def.name}（${def.effectName}）」を発動！`, 'player');
   magiaTargetMode = null;
   clearMagiaSelection();
   endPlayerTurn();
@@ -204,6 +233,7 @@ function setupMagiaBtn(btnEl, def, compact = false) {
       const selectedCards = selectedWallIndices.map(i => GameState.player.wall[i]).filter(Boolean);
       setPendingMagiaCast({ side: 'player', def, selectedWallIndices, selectedCards });
       executeMagia(def);
+      BattleLog.add(`CASTLE MAGIA「${def.name}（${def.effectName}）」を発動！`, 'player');
       clearMagiaSelection();
       endPlayerTurn();
     };
@@ -265,9 +295,14 @@ let interactionsInitialized = false;
 function startGame() {
   const cpuCounts = { fire: 6, water: 6, plant: 6, light: 6, dark: 6 };
   GameState.init(GameState.deckCounts, cpuCounts, GameState.deckLv2Counts);
+  // Apply the selected CPU difficulty (Batch 3, item A).
+  setCpuDifficulty(cpuDifficultyId);
   // Fresh guide state for the new game (Batch 2, item 5).
   lastGuideKey = '';
   guideSetupShown = false;
+  // Fresh battle log for the new game (Batch 3, item 17).
+  BattleLog.clear();
+  BattleLog.add(`対戦開始！ CPUは「${getCpuDifficulty().label}」`, 'info');
   showScreen('screen-game');
   if (!interactionsInitialized) {
     initPlayerInteractions();
@@ -497,6 +532,58 @@ function updateActionIndicator() {
   }
 }
 
+// ── Battle log panel (Batch 3, item 17) ───────────────────────────────────
+// Shows the last few actions (player + CPU + battle results). The panel is a
+// toggleable drawer; the log itself lives in game/log.js.
+function logElemLabel(elem) { return ELEMENTS[elem]?.label || elem; }
+
+function renderBattleLog() {
+  const list = document.getElementById('battle-log-list');
+  if (!list) return;
+  const entries = BattleLog.entries.slice(-8);
+  list.innerHTML = '';
+  for (const e of entries) {
+    const li = document.createElement('li');
+    li.className = `battle-log-entry log-${e.kind}`;
+    li.textContent = e.text;
+    list.appendChild(li);
+  }
+  list.scrollTop = list.scrollHeight;
+  const cpuName = document.getElementById('battle-log-cpu');
+  if (cpuName) cpuName.textContent = `CPU：${getCpuDifficulty().label}`;
+}
+BattleLog.subscribe(renderBattleLog);
+
+// ── "CPU考え中…" indicator (Batch 3, item 17) ───────────────────────────
+// Shown from the moment TURN END is pressed (phase 'cpu') until the CPU
+// turn finishes, so the board never looks frozen.
+function updateCpuThinking() {
+  const thinking = (GameState.phase === 'cpu' || GameState.turn === 'cpu')
+    && !GameState.isGameOver();
+  const el = document.getElementById('cpu-thinking');
+  if (el) el.style.display = thinking ? '' : 'none';
+  const logThinking = document.getElementById('battle-log-thinking');
+  if (logThinking) logThinking.style.display = thinking ? '' : 'none';
+}
+
+// ── CLASH banner (Batch 3, item F) ────────────────────────────────────────
+// A one-shot flash banner on the VFX layer when a battle ends in a draw.
+// Keyed on the roll values so re-renders don't re-fire it.
+let clashBannerKey = null;
+function showClashBanner() {
+  const rolls = GameState.battleRolls;
+  const key = rolls ? `${rolls.player}-${rolls.cpu}` : '';
+  if (!key || clashBannerKey === key) return;
+  clashBannerKey = key;
+  const host = document.getElementById('vfx-banner-host');
+  if (!host) return;
+  const b = document.createElement('div');
+  b.className = 'vfx-clash-banner';
+  b.textContent = 'CLASH！';
+  host.appendChild(b);
+  setTimeout(() => b.remove(), 1800);
+}
+
 // ── Battle detail for the result display (Batch 2, items 6 & 7) ─────
 // Rebuilt from the current GameState only (read-only): the winner's card
 // is still in the battle zone, the loser's card is the last card in its
@@ -635,31 +722,23 @@ function updateCenterBtn() {
     return;
   }
 
-  // 2. CPUターン
-  if (GameState.turn === 'cpu') {
-    btn.textContent = 'WAITING...';
-    btn.className = 'center-btn btn-waiting';
-    btn.onclick = null;
-    if (badge) badge.style.display = 'none';
-    const cpuBadge = document.getElementById('cpu-turn-badge');
-    if (cpuBadge) cpuBadge.style.display = '';
-    return;
-  }
-  if (badge) badge.style.display = '';
-  const cpuBadge = document.getElementById('cpu-turn-badge');
-  if (cpuBadge) cpuBadge.style.display = 'none';
-
-  // 3. バトル結果表示中（タップするまで表示）
+  // 2. バトル結果表示中（タップするまで表示）
   // 計算過程と release（CASTLE→手札）の内訳も一緒に表示する（Batch 2: 6・7）。
+  // CPU発動バトルの結果もここで表示する: CPUターン中（turn==='cpu'）でも
+  // pendingBattleResult が立っている間は結果を優先する。CPUバトルは
+  // turn.js 側の 1.5s タイマーで自動的にクリアされるため、表示が残り続ける
+  // ことはない（Batch 3, item F の CLASH 表示もここが入口）。
   if (GameState.pendingBattleResult) {
     const r = GameState.pendingBattleResult;
     const detail = buildBattleDetailFromState();
     const lines = battleDetailLines(detail);
     if (r === 'draw') {
-      btn.innerHTML = `<span class="btn-main-text">DRAW  ▶</span>` +
+      // CLASH: same roll — special display (Batch 3, item F).
+      showClashBanner();
+      btn.innerHTML = `<span class="btn-main-text">CLASH！ ▶</span>` +
         (lines.calc ? `<span class="btn-sub">${lines.calc}</span>` : '') +
         (lines.release ? `<span class="btn-sub">${lines.release}</span>` : '');
-      btn.className = 'center-btn btn-waiting';
+      btn.className = 'center-btn btn-clash';
     } else if (r === 'player') {
       btn.innerHTML = `<span class="btn-main-text">You Win!  ▶</span>` +
         (lines.calc ? `<span class="btn-sub">${lines.calc}</span>` : '') +
@@ -672,15 +751,31 @@ function updateCenterBtn() {
       btn.className = 'center-btn btn-lose';
     }
     // No auto-advance: the result stays until the player taps the button.
+    // (CPUバトルの場合は turn.js のタイマーが 1.5s 後にクリアする。)
     const advance = () => {
       if (!GameState.pendingBattleResult) return; // already cleared elsewhere
       GameState.pendingBattleResult = null;
       GameState.battleRolls = null;
+      clashBannerKey = null;
       renderBoard();
     };
     btn.onclick = advance;
     return;
   }
+
+  // 3. CPUターン
+  if (GameState.turn === 'cpu') {
+    btn.textContent = 'WAITING...';
+    btn.className = 'center-btn btn-waiting';
+    btn.onclick = null;
+    if (badge) badge.style.display = 'none';
+    const cpuBadge = document.getElementById('cpu-turn-badge');
+    if (cpuBadge) cpuBadge.style.display = '';
+    return;
+  }
+  if (badge) badge.style.display = '';
+  const cpuBadge = document.getElementById('cpu-turn-badge');
+  if (cpuBadge) cpuBadge.style.display = 'none';
 
   // 3.5 ターン開始時の battle 強制補填フェーズ (Phase 7-B-2)
   // 「Choose the battle card」プロンプト。wall タップで補填、その後 draw + action phase へ。
@@ -747,7 +842,17 @@ function updateCenterBtn() {
   btn.className = canBattle ? 'center-btn btn-battle' : 'center-btn btn-waiting';
   if (canBattle) {
     btn.onclick = () => {
-      resolveBattle();
+      const pElem = GameState.player.battle?.element;
+      const cElem = GameState.cpu.battle?.element;
+      const res = resolveBattle();
+      if (res) {
+        const outcomeText = res.outcome === 'player' ? 'あなたの勝利'
+          : res.outcome === 'cpu' ? 'CPUの勝利' : '引き分け（CLASH）';
+        BattleLog.add(
+          `バトル宣言！ ${logElemLabel(pElem)} ${res.playerRoll} vs ${logElemLabel(cElem)} ${res.cpuRoll} — ${outcomeText}`,
+          'battle'
+        );
+      }
       GameState.actionUsed = true;
       renderBoard();
     };
@@ -823,7 +928,13 @@ function showFaceChoiceOverlay(handIndex, wallIndex, slotEl) {
   faceUpBtn.innerHTML = `表で配置${hint}`;
   faceUpBtn.onclick = e => {
     e.stopPropagation();
-    action33(handIndex, wallIndex, true);
+    const card = GameState.player.hand[handIndex];
+    const res = action33(handIndex, wallIndex, true);
+    if (res.success && card) {
+      let line = `手札の${logElemLabel(card.element)}をWALLに表で配置した`;
+      if (res.releaseCount > 0) line += `（CPUのCASTLEから${res.releaseCount}枚手札へ）`;
+      BattleLog.add(line, 'player');
+    }
     renderBoard();
   };
 
@@ -832,7 +943,11 @@ function showFaceChoiceOverlay(handIndex, wallIndex, slotEl) {
   faceDownBtn.textContent = '裏で配置';
   faceDownBtn.onclick = e => {
     e.stopPropagation();
-    action33(handIndex, wallIndex, false);
+    const card = GameState.player.hand[handIndex];
+    const res = action33(handIndex, wallIndex, false);
+    if (res.success && card) {
+      BattleLog.add(`手札の${logElemLabel(card.element)}をWALLに裏で配置した`, 'player');
+    }
     renderBoard();
   };
 
@@ -923,7 +1038,9 @@ function initPlayerInteractions() {
           // Turn-start manual battle fill via drag (Phase 7-B-2)
           completeBattleFill(dragState.index);
         } else if (canAct()) {
+          const wCard = GameState.player.wall[dragState.index];
           action32(dragState.index);
+          if (wCard) BattleLog.add(`BATTLEとWALLの${logElemLabel(wCard.element)}を入れ替えた`, 'player');
           renderBoard();
         } else if (canFillBattle()) {
           // 必須補充（アクション消費なし） — mid-turn legacy path
@@ -997,7 +1114,9 @@ function initPlayerInteractions() {
       }
       if (src.source === 'battle') {
         if (!canAct()) { clearSelection(); showToast(actionUsedReason()); return; }
+        const wCard = GameState.player.wall[i];
         action32(i); // 3-2 (battle ↔ wall)
+        if (wCard) BattleLog.add(`BATTLEとWALLの${logElemLabel(wCard.element)}を入れ替えた`, 'player');
         clearSelection();
         renderBoard();
         return;
@@ -1022,7 +1141,10 @@ function initPlayerInteractions() {
       renderBoard();
     } else {
       if (!canAct()) { showToast(actionUsedReason()); return; }
-      showFaceUpOverlay(slot, () => action31(i));
+      showFaceUpOverlay(slot, () => {
+        const c = GameState.player.wall[i];
+        if (action31(i) && c) BattleLog.add(`WALLの${logElemLabel(c.element)}を表にした`, 'player');
+      });
     }
   });
 
@@ -1040,7 +1162,9 @@ function initPlayerInteractions() {
       if (src.source === 'battle') { clearSelection(); return; }
       if (src.source === 'wall') {
         if (canAct()) {
+          const wCard = GameState.player.wall[src.index];
           action32(src.index);
+          if (wCard) BattleLog.add(`BATTLEとWALLの${logElemLabel(wCard.element)}を入れ替えた`, 'player');
           clearSelection();
           renderBoard();
           return;
@@ -1069,7 +1193,9 @@ function initPlayerInteractions() {
 
     if (!card.faceUp) {
       if (!canAct()) { showToast(actionUsedReason()); return; }
-      showFaceUpOverlay(battleEl, () => action31Battle());
+      showFaceUpOverlay(battleEl, () => {
+        if (action31Battle()) BattleLog.add('BATTLEカードを表にした', 'player');
+      });
     } else {
       // Face-up battle: enter move-selection so user can tap a wall slot (3-2)
       // Only meaningful when an action can still be performed.
@@ -1220,7 +1346,9 @@ function handleWallDrop(drag, wallIdx, slotEl) {
     renderBoard();
   } else if (drag.source === 'battle') {
     if (!canAct()) { showToast(actionUsedReason()); return; }
+    const wCard = GameState.player.wall[wallIdx];
     action32(wallIdx);
+    if (wCard) BattleLog.add(`BATTLEとWALLの${logElemLabel(wCard.element)}を入れ替えた`, 'player');
     renderBoard();
   }
 }
@@ -1399,6 +1527,17 @@ document.getElementById('guide-toggle-btn').addEventListener('click', () => {
 document.getElementById('game-howto-btn').addEventListener('click', () => showHowto('game'));
 syncGuideToggleBtn();
 
+// ── Battle log panel toggle (Batch 3, item 17) ───────────────────────
+document.getElementById('battle-log-btn')?.addEventListener('click', () => {
+  const panel = document.getElementById('battle-log-panel');
+  if (!panel) return;
+  panel.classList.toggle('is-open');
+  if (panel.classList.contains('is-open')) renderBattleLog();
+});
+document.getElementById('battle-log-close-btn')?.addEventListener('click', () => {
+  document.getElementById('battle-log-panel')?.classList.remove('is-open');
+});
+
 // ── Fullscreen toggle (Phase 7-D, touch-landscape only via CSS) ───
 const fullscreenBtn = document.getElementById('fullscreen-btn');
 if (fullscreenBtn) {
@@ -1507,6 +1646,9 @@ export function renderBoard() {
   }
 
   updateCenterBtn();
+
+  // "CPU考え中…" indicator (Batch 3, item 17).
+  updateCpuThinking();
 
   // Guide hint for the current turn state (Batch 2, item 5).
   updateGuideHint();
