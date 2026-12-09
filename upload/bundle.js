@@ -619,7 +619,6 @@
       flipChance: 0.35,
       magiaChance: 0.4,
       useOnePair: false,
-      onePairChance: 0,
       place33: 0.25,
       swap32: 0.3,
       aggressive33: false
@@ -631,7 +630,6 @@
       flipChance: 0.8,
       magiaChance: 0.85,
       useOnePair: true,
-      onePairChance: 0.25,
       place33: 0.6,
       swap32: 0.7,
       aggressive33: false
@@ -643,7 +641,6 @@
       flipChance: 0.95,
       magiaChance: 1,
       useOnePair: true,
-      onePairChance: 0.35,
       place33: 0.85,
       swap32: 1,
       aggressive33: true
@@ -718,7 +715,7 @@
     }
     return null;
   }
-  function shouldUseMagia(def, affinity) {
+  function shouldUseMagia(def, affinity, cards) {
     const cpu = GameState.cpu;
     const player = GameState.player;
     const diff = getCpuDifficulty();
@@ -740,15 +737,20 @@
         const badBattle = player.battle?.faceUp && affinity === "unfavorable";
         return (badBattle || playerMagiaThreatCard()) && Math.random() < diff.magiaChance;
       }
-      case "one_pair":
-        return diff.useOnePair && cpu.hand.length >= 5 && Math.random() < diff.onePairChance;
+      case "one_pair": {
+        const elem = cards?.[0]?.element;
+        if (!elem) return false;
+        const faceUpCount = cpu.wall.filter((c) => c && c.faceUp && c.element === elem).length;
+        const hasNextInHand = cpu.hand.some((c) => c.element === elem);
+        return diff.useOnePair && faceUpCount >= 2 && faceUpCount <= 4 && !hasNextInHand && cpu.hand.length >= 5;
+      }
       default:
         return false;
     }
   }
   function cpuPickMagia(affinity) {
     for (const { def, cards } of cpuFindMagia()) {
-      if (!shouldUseMagia(def, affinity)) continue;
+      if (!shouldUseMagia(def, affinity, cards)) continue;
       const target = def.needsTarget ? cpuChooseTarget(def, affinity) : null;
       if (def.needsTarget && !target) continue;
       return { def, target };
@@ -762,9 +764,9 @@
     const playerElem = player.battle?.faceUp ? player.battle.element : null;
     const affinity = cpuElem && playerElem ? getAffinity2(cpuElem, playerElem) : "neutral";
     const HIGH_VALUE = ["five_card", "four_card", "full_house", "straight"];
-    for (const { def } of cpuFindMagia()) {
+    for (const { def, cards } of cpuFindMagia()) {
       if (!HIGH_VALUE.includes(def.id)) continue;
-      if (!shouldUseMagia(def, affinity)) continue;
+      if (!shouldUseMagia(def, affinity, cards)) continue;
       const target = def.needsTarget ? cpuChooseTarget(def, affinity) : null;
       if (def.needsTarget && !target) continue;
       return { def, target };

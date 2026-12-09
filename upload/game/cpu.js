@@ -11,21 +11,21 @@ export const CPU_DIFFICULTIES = {
     id: 'mercenary', label: '傭兵',
     desc: '初心者向け。MAGIAはめったに使わず、のんびり戦う。',
     flipChance: 0.35, magiaChance: 0.4,
-    useOnePair: false, onePairChance: 0,
+    useOnePair: false,
     place33: 0.25, swap32: 0.3, aggressive33: false,
   },
   knight: {
     id: 'knight', label: '騎士',
     desc: 'バランス型。MAGIA・配置・入れ替えをほどよく使う。',
     flipChance: 0.8, magiaChance: 0.85,
-    useOnePair: true, onePairChance: 0.25,
+    useOnePair: true,
     place33: 0.6, swap32: 0.7, aggressive33: false,
   },
   general: {
     id: 'general', label: '将軍',
     desc: '手強い。MAGIAを積極的に使い、不利なBATTLEは避ける。',
     flipChance: 0.95, magiaChance: 1,
-    useOnePair: true, onePairChance: 0.35,
+    useOnePair: true,
     place33: 0.85, swap32: 1, aggressive33: true,
   },
 };
@@ -129,7 +129,8 @@ function playerMagiaThreatCard() {
 
 // Should the CPU use this magia in the current situation?
 // Each effect is only worth its hand cost when it changes the situation.
-function shouldUseMagia(def, affinity) {
+// `cards` are the face-up wall cards forming this magia.
+function shouldUseMagia(def, affinity, cards) {
   const cpu = GameState.cpu;
   const player = GameState.player;
   const diff = getCpuDifficulty();
@@ -166,10 +167,22 @@ function shouldUseMagia(def, affinity) {
       const badBattle = player.battle?.faceUp && affinity === 'unfavorable';
       return (badBattle || playerMagiaThreatCard()) && Math.random() < diff.magiaChance;
     }
-    case 'one_pair':
-      // Weak (pay 2 hand, draw 1): only with a big hand to spare, and rarely.
-      return diff.useOnePair && cpu.hand.length >= 5
-        && Math.random() < diff.onePairChance;
+    case 'one_pair': {
+      // Only as an engine toward four/five card: using the pair does NOT
+      // consume the wall cards, so the pair stays as the seed of a bigger
+      // set and the draw hunts for the next piece. Fire only when the
+      // CPU is building that set (2-4 face-up of the pair's element) and
+      // does NOT already hold the next piece in hand (then just place it
+      // instead of gambling on a draw), with a big enough hand to spare
+      // the 2-card cost. No probability roll inside the pattern: when the
+      // pattern matches, drawing for the missing piece is the right play.
+      const elem = cards?.[0]?.element;
+      if (!elem) return false;
+      const faceUpCount = cpu.wall.filter(c => c && c.faceUp && c.element === elem).length;
+      const hasNextInHand = cpu.hand.some(c => c.element === elem);
+      return diff.useOnePair && faceUpCount >= 2 && faceUpCount <= 4
+        && !hasNextInHand && cpu.hand.length >= 5;
+    }
     default:
       return false;
   }
@@ -178,7 +191,7 @@ function shouldUseMagia(def, affinity) {
 // Pick the best usable magia from the candidate list, or null.
 function cpuPickMagia(affinity) {
   for (const { def, cards } of cpuFindMagia()) {
-    if (!shouldUseMagia(def, affinity)) continue;
+    if (!shouldUseMagia(def, affinity, cards)) continue;
     const target = def.needsTarget ? cpuChooseTarget(def, affinity) : null;
     if (def.needsTarget && !target) continue;
     return { def, target };
@@ -195,9 +208,9 @@ export function cpuDecidePostActionMagia() {
   const playerElem = player.battle?.faceUp ? player.battle.element : null;
   const affinity = cpuElem && playerElem ? getAffinity(cpuElem, playerElem) : 'neutral';
   const HIGH_VALUE = ['five_card', 'four_card', 'full_house', 'straight'];
-  for (const { def } of cpuFindMagia()) {
+  for (const { def, cards } of cpuFindMagia()) {
     if (!HIGH_VALUE.includes(def.id)) continue;
-    if (!shouldUseMagia(def, affinity)) continue;
+    if (!shouldUseMagia(def, affinity, cards)) continue;
     const target = def.needsTarget ? cpuChooseTarget(def, affinity) : null;
     if (def.needsTarget && !target) continue;
     return { def, target };
