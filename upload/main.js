@@ -50,7 +50,9 @@ function syncGuideToggleBtn() {
 // returns to wherever it was opened from.
 let howtoReturnTo = 'screen-title';
 function showHowto(from) {
-  howtoReturnTo = from === 'screen-game' ? 'screen-game' : 'screen-title';
+  // 'game' is what the in-battle "?" button passes (see game-howto-btn);
+  // accept both spellings so closing mid-battle returns to the match.
+  howtoReturnTo = (from === 'game' || from === 'screen-game') ? 'screen-game' : 'screen-title';
   showScreen('screen-howto');
 }
 function closeHowto() {

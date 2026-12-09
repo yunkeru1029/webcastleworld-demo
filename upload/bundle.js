@@ -4975,7 +4975,7 @@
   }
   var howtoReturnTo = "screen-title";
   function showHowto(from) {
-    howtoReturnTo = from === "screen-game" ? "screen-game" : "screen-title";
+    howtoReturnTo = from === "game" || from === "screen-game" ? "screen-game" : "screen-title";
     showScreen("screen-howto");
   }
   function closeHowto() {
