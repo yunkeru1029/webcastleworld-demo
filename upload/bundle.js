@@ -781,9 +781,6 @@
         if (!def.needsTarget || target) magia = { def, target };
       }
     }
-    if (cpu.battle && !cpu.battle.faceUp) {
-      return { magia, action: { type: "flip_battle" }, shouldBattle: false };
-    }
     let action = null;
     let shouldBattle = false;
     if (affinity === "favorable" && cpu.battle && player.battle) {
@@ -979,16 +976,6 @@
     if (magia) {
       cpuUseMagia(magia);
       BattleLog.add(`CPU\uFF1ACASTLE MAGIA\u300C${magia.def.name}\uFF08${magia.def.effectName}\uFF09\u300D\u3092\u767A\u52D5\uFF01`, "cpu");
-    }
-    if (action?.type === "flip_battle") {
-      GameState.cpu.battle.faceUp = true;
-      BattleLog.add("CPU\uFF1ABATTLE\u30AB\u30FC\u30C9\u3092\u8868\u306B\u3057\u305F", "cpu");
-      _renderBoard?.();
-      setTimeout(() => {
-        GameState.turn = "player";
-        startPlayerTurn();
-      }, 800);
-      return;
     }
     if (action?.type === "3-1") {
       GameState.cpu.wall[action.index].faceUp = true;

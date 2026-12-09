@@ -229,11 +229,10 @@ export function cpuDecide() {
   }
 
   // ── Action & battle decision ────────────────────────────────────
-
-  // Battle card is face-down → flip it, no battle this turn
-  if (cpu.battle && !cpu.battle.faceUp) {
-    return { magia, action: { type: 'flip_battle' }, shouldBattle: false };
-  }
+  // NOTE: the CPU never flips its battle card face-up on purpose.
+  // resolveBattle() reveals both battle cards anyway, so flipping early
+  // only tells the player the CPU's element for free. A face-down battle
+  // card can battle as-is.
 
   let action       = null;
   let shouldBattle = false;

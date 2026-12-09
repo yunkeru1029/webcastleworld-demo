@@ -98,15 +98,6 @@ function doCpuTurn() {
     BattleLog.add(`CPU：CASTLE MAGIA「${magia.def.name}（${magia.def.effectName}）」を発動！`, 'cpu');
   }
 
-  // battle カードを表にするだけでバトル宣言しない
-  if (action?.type === 'flip_battle') {
-    GameState.cpu.battle.faceUp = true;
-    BattleLog.add('CPU：BATTLEカードを表にした', 'cpu');
-    _renderBoard?.();
-    setTimeout(() => { GameState.turn = 'player'; startPlayerTurn(); }, 800);
-    return;
-  }
-
   // 3-1: wall カードを表にする
   if (action?.type === '3-1') {
     GameState.cpu.wall[action.index].faceUp = true;
