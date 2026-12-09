@@ -5289,7 +5289,7 @@
     renderStackPile(zone, label, count, kind);
   }
   var toastTimer = null;
-  function showToast(msg) {
+  function showToast(msg, ms) {
     let toast = document.getElementById("toast");
     if (!toast) {
       toast = document.createElement("div");
@@ -5302,7 +5302,7 @@
     toast.textContent = msg;
     toast.classList.add("show");
     if (toastTimer) clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toast.classList.remove("show"), 2600);
+    toastTimer = setTimeout(() => toast.classList.remove("show"), ms || 2600);
   }
   function shakeButton(btn) {
     if (!btn) return;
@@ -5435,7 +5435,7 @@
     } else {
       msg = "WALL \u3092\u8868\u306B\u3059\u308B\u30FB\u624B\u672D\u3092 WALL \u306B\u51FA\u3059\u30FB\u30D0\u30C8\u30EB\u5BA3\u8A00 \u2014 1\u30BF\u30FC\u30F3\u306B1\u3064\u3060\u3051";
     }
-    if (msg) showToast(msg);
+    if (msg) showToast(msg, 6e3);
   }
   function updateCenterBtn() {
     const btn = document.getElementById("center-btn");

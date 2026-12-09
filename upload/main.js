@@ -444,7 +444,7 @@ function renderStack(zone, label, count, kind = 'deck') {
 // Small transient message near the bottom of the screen. Used instead of
 // silent no-ops so the player always learns *why* an action was refused.
 let toastTimer = null;
-function showToast(msg) {
+function showToast(msg, ms) {
   let toast = document.getElementById('toast');
   if (!toast) {
     toast = document.createElement('div');
@@ -457,7 +457,7 @@ function showToast(msg) {
   toast.textContent = msg;
   toast.classList.add('show');
   if (toastTimer) clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toast.classList.remove('show'), 2600);
+  toastTimer = setTimeout(() => toast.classList.remove('show'), ms || 2600);
 }
 
 // Brief shake feedback for a button that cannot be used right now.
@@ -606,7 +606,7 @@ function updateGuideHint() {
   } else {
     msg = 'WALL を表にする・手札を WALL に出す・バトル宣言 — 1ターンに1つだけ';
   }
-  if (msg) showToast(msg);
+  if (msg) showToast(msg, 6000); // guide hints are long sentences: give time to read
 }
 
 // ── Center button ─────────────────────────────────────────────────
