@@ -22,6 +22,41 @@ import {
   setPendingMagiaCast,
 } from './ui/vfx-bridge.js';
 import { initSoundSystem, setBgmScene } from './ui/sound.js';
+import { openCardDetail } from './ui/card-detail.js';
+
+// ── Guide mode (Batch 2, item 5) ──────────────────────────────────
+// ON: contextual hints at the start of each player turn. Persisted in
+// localStorage; defaults to ON for first-time players.
+const GUIDE_STORAGE_KEY = 'wcw-guide-mode';
+let guideMode = 'on';
+try {
+  const saved = window.localStorage && localStorage.getItem(GUIDE_STORAGE_KEY);
+  if (saved === 'off') guideMode = 'off';
+} catch (e) { /* storage unavailable: stay ON */ }
+function setGuideMode(mode) {
+  guideMode = mode === 'off' ? 'off' : 'on';
+  try { localStorage.setItem(GUIDE_STORAGE_KEY, guideMode); } catch (e) {}
+  syncGuideToggleBtn();
+}
+function syncGuideToggleBtn() {
+  const btn = document.getElementById('guide-toggle-btn');
+  if (!btn) return;
+  btn.textContent = guideMode === 'on' ? 'ガイド：ON' : 'ガイド：OFF';
+  btn.setAttribute('aria-pressed', guideMode === 'on' ? 'true' : 'false');
+}
+
+// ── How to Play screen (Batch 2, item 5) ──────────────────────────
+// Opens from the title screen or mid-game via the "？" button; closing
+// returns to wherever it was opened from.
+let howtoReturnTo = 'screen-title';
+function showHowto(from) {
+  howtoReturnTo = from === 'screen-game' ? 'screen-game' : 'screen-title';
+  showScreen('screen-howto');
+}
+function closeHowto() {
+  showScreen(howtoReturnTo);
+  if (howtoReturnTo === 'screen-game') renderBoard();
+}
 
 initSoundSystem();
 
@@ -228,6 +263,9 @@ let interactionsInitialized = false;
 function startGame() {
   const cpuCounts = { fire: 6, water: 6, plant: 6, light: 6, dark: 6 };
   GameState.init(GameState.deckCounts, cpuCounts, GameState.deckLv2Counts);
+  // Fresh guide state for the new game (Batch 2, item 5).
+  lastGuideKey = '';
+  guideSetupShown = false;
   showScreen('screen-game');
   if (!interactionsInitialized) {
     initPlayerInteractions();
@@ -457,6 +495,120 @@ function updateActionIndicator() {
   }
 }
 
+// ── Battle detail for the result display (Batch 2, items 6 & 7) ─────
+// Rebuilt from the current GameState only (read-only): the winner's card
+// is still in the battle zone, the loser's card is the last card in its
+// discard pile. Works for player- and CPU-initiated battles alike.
+function buildBattleDetailFromState() {
+  const rolls = GameState.battleRolls;
+  const outcome = GameState.pendingBattleResult;
+  if (!rolls || !outcome) return null;
+  let pCard = GameState.player.battle;
+  let cCard = GameState.cpu.battle;
+  if (outcome === 'player') {
+    cCard = GameState.cpu.discard[GameState.cpu.discard.length - 1];
+  } else if (outcome === 'cpu') {
+    pCard = GameState.player.discard[GameState.player.discard.length - 1];
+  } else { // draw: both battle cards went to discard
+    pCard = GameState.player.discard[GameState.player.discard.length - 1];
+    cCard = GameState.cpu.discard[GameState.cpu.discard.length - 1];
+  }
+  if (!pCard || !cCard) return null;
+  const affinity = getBattleAffinityPreview(pCard, cCard);
+  const loserElem = outcome === 'player' ? cCard.element : outcome === 'cpu' ? pCard.element : null;
+  const release = outcome === 'draw' ? 0 : (loserElem === 'light' || loserElem === 'dark') ? 2 : 1;
+  return {
+    pElem: pCard.element, cElem: cCard.element,
+    pMax: affinity.player?.max ?? 100, cMax: affinity.cpu?.max ?? 100,
+    pRoll: rolls.player, cRoll: rolls.cpu,
+    outcome, release,
+    pCastleAfter: GameState.player.castle.length,
+    cCastleAfter: GameState.cpu.castle.length,
+  };
+}
+
+function battleDetailLines(detail) {
+  if (!detail) return { calc: '', release: '' };
+  const pLabel = ELEMENTS[detail.pElem]?.label || detail.pElem;
+  const cLabel = ELEMENTS[detail.cElem]?.label || detail.cElem;
+  const calc = `${pLabel} ${detail.pRoll}（1〜${detail.pMax}） vs ${cLabel} ${detail.cRoll}（1〜${detail.cMax}）`;
+  let release = '';
+  if (detail.outcome === 'player') {
+    release = `勝利！CASTLEから${detail.release}枚手札へ！あと${detail.pCastleAfter}枚で勝利`;
+  } else if (detail.outcome === 'cpu') {
+    release = `敗北…CPUのCASTLEから${detail.release}枚手札へ。CPUあと${detail.cCastleAfter}枚で勝利`;
+  } else {
+    release = '同値！両方のBATTLEカードが捨て札へ・リリースなし';
+  }
+  return { calc, release };
+}
+
+// ── Guide hints (Batch 2, item 5) ───────────────────────────────────
+// One contextual hint toast at the start of each player turn, only when
+// guide mode is ON. Keyed on the turn state so it fires once per state
+// change instead of on every render.
+let lastGuideKey = '';
+let guideSetupShown = false; // reset every game (see startGame)
+
+function anyMagiaAvailable() {
+  if (GameState.magiaUsedThisTurn !== null) return null;
+  const faceUp = GameState.player.wall.filter(c => c && c.faceUp);
+  if (faceUp.length < 2) return null;
+  // checkMagia needs the exact combo set; try every subset (max 26).
+  const n = faceUp.length;
+  for (let size = 2; size <= n; size++) {
+    const idx = Array.from({ length: size }, (_, i) => i);
+    while (true) {
+      const def = checkMagia(idx.map(i => faceUp[i]));
+      if (def && canAffordMagia(def)) return def;
+      let k = size - 1;
+      while (k >= 0 && idx[k] === n - size + k) k--;
+      if (k < 0) break;
+      idx[k]++;
+      for (let j = k + 1; j < size; j++) idx[j] = idx[j - 1] + 1;
+    }
+  }
+  return null;
+}
+
+function updateGuideHint() {
+  if (guideMode !== 'on') return;
+  if (GameState.turn !== 'player') return;
+  if (GameState.pendingBattleResult) return;
+  const faceUpWall = GameState.player.wall.filter(c => c && c.faceUp);
+  const magia = GameState.phase === 'action' ? anyMagiaAvailable() : null;
+  const key = [
+    GameState.phase,
+    GameState.actionUsed ? 'used' : 'ready',
+    faceUpWall.length,
+    magia ? magia.id : '',
+    GameState.player.battle ? 'b' : '-',
+    GameState.cpu.battle ? 'c' : '-',
+  ].join('|');
+  if (key === lastGuideKey) return;
+  lastGuideKey = key;
+  let msg = null;
+  if (GameState.phase === 'fillBattle') {
+    msg = 'BATTLE が空です。WALL のカードをタップして BATTLE へ置こう';
+  } else if (GameState.phase !== 'action') {
+    msg = null;
+  } else if (!guideSetupShown) {
+    guideSetupShown = true;
+    msg = 'あなたが先行です。最初に 1 枚引いた状態から始まります。まず WALL のカードを 1 枚表にしよう';
+  } else if (GameState.actionUsed) {
+    msg = 'アクション済み。TURN END でターンを終えよう';
+  } else if (magia) {
+    msg = 'CASTLE MAGIA が使える！表の WALL カードをタップして役を選ぼう';
+  } else if (faceUpWall.length === 0) {
+    msg = 'まず WALL のカードを 1 枚タップして表にしよう';
+  } else if (GameState.player.battle && GameState.cpu.battle) {
+    msg = 'GO TO BATTLE で勝負！有利な属性は 1〜200 の乱数になるよ';
+  } else {
+    msg = 'WALL を表にする・手札を WALL に出す・バトル宣言 — 1ターンに1つだけ';
+  }
+  if (msg) showToast(msg);
+}
+
 // ── Center button ─────────────────────────────────────────────────
 function updateCenterBtn() {
   const btn    = document.getElementById('center-btn');
@@ -496,16 +648,25 @@ function updateCenterBtn() {
   if (cpuBadge) cpuBadge.style.display = 'none';
 
   // 3. バトル結果表示中（タップするまで表示）
+  // 計算過程と release（CASTLE→手札）の内訳も一緒に表示する（Batch 2: 6・7）。
   if (GameState.pendingBattleResult) {
     const r = GameState.pendingBattleResult;
+    const detail = buildBattleDetailFromState();
+    const lines = battleDetailLines(detail);
     if (r === 'draw') {
-      btn.textContent = 'DRAW  ▶';
+      btn.innerHTML = `<span class="btn-main-text">DRAW  ▶</span>` +
+        (lines.calc ? `<span class="btn-sub">${lines.calc}</span>` : '') +
+        (lines.release ? `<span class="btn-sub">${lines.release}</span>` : '');
       btn.className = 'center-btn btn-waiting';
     } else if (r === 'player') {
-      btn.textContent = 'You Win!  ▶';
+      btn.innerHTML = `<span class="btn-main-text">You Win!  ▶</span>` +
+        (lines.calc ? `<span class="btn-sub">${lines.calc}</span>` : '') +
+        (lines.release ? `<span class="btn-sub">${lines.release}</span>` : '');
       btn.className = 'center-btn btn-win';
     } else {
-      btn.textContent = 'You Lose!  ▶';
+      btn.innerHTML = `<span class="btn-main-text">You Lose!  ▶</span>` +
+        (lines.calc ? `<span class="btn-sub">${lines.calc}</span>` : '') +
+        (lines.release ? `<span class="btn-sub">${lines.release}</span>` : '');
       btn.className = 'center-btn btn-lose';
     }
     // No auto-advance: the result stays until the player taps the button.
@@ -966,6 +1127,82 @@ function initPlayerInteractions() {
     }
   });
 
+  // ── Card detail view (Batch 2, item 8): long-press a face-up card ──
+  // Long-press (500ms, no move) opens the card large so the text band
+  // baked into the artwork is readable. The click that follows a
+  // long-press is swallowed so it cannot toggle MAGIA or start a move.
+  const boardEl = document.getElementById('game-board');
+  let lpTimer = null;
+  let lpCard = null;
+  let lpStart = null;
+
+  function resolveDetailCard(target) {
+    const cardEl = target.closest('.card');
+    if (!cardEl) return null;
+    if (target.closest('#player-hand .card')) {
+      const card = GameState.player.hand[parseInt(cardEl.dataset.index ?? '0')];
+      return card && card.faceUp ? card : null;
+    }
+    if (target.closest('#player-wall .card')) {
+      const slot = cardEl.closest('.wall-slot');
+      const card = GameState.player.wall[parseInt(slot?.dataset.slotIndex ?? '-1')];
+      return card && card.faceUp ? card : null;
+    }
+    if (target.closest('#player-battle .card')) {
+      const card = GameState.player.battle;
+      return card && card.faceUp ? card : null;
+    }
+    if (target.closest('#cpu-battle .card')) {
+      const card = GameState.cpu.battle;
+      return card && card.faceUp ? card : null;
+    }
+    if (target.closest('#cpu-wall .card')) {
+      const slot = cardEl.closest('.wall-slot');
+      const card = GameState.cpu.wall[parseInt(slot?.dataset.slotIndex ?? '-1')];
+      return card && card.faceUp ? card : null;
+    }
+    return null;
+  }
+
+  function cancelLongPress() {
+    if (lpTimer) clearTimeout(lpTimer);
+    lpTimer = null;
+    lpCard = null;
+    lpStart = null;
+  }
+
+  boardEl.addEventListener('pointerdown', e => {
+    if (e.target.closest('.action-overlay')) return;
+    const card = resolveDetailCard(e.target);
+    if (!card) return;
+    lpCard = card;
+    lpStart = { x: e.clientX, y: e.clientY };
+    clearTimeout(lpTimer);
+    lpTimer = setTimeout(() => {
+      openCardDetail(lpCard.image, lpCard.element);
+      const swallow = ev => {
+        ev.stopPropagation();
+        ev.preventDefault();
+        document.removeEventListener('click', swallow, true);
+      };
+      document.addEventListener('click', swallow, true);
+      setTimeout(() => document.removeEventListener('click', swallow, true), 900);
+      cancelLongPress();
+    }, 500);
+  });
+  boardEl.addEventListener('pointermove', e => {
+    if (!lpStart) return;
+    const dx = e.clientX - lpStart.x;
+    const dy = e.clientY - lpStart.y;
+    if (dx * dx + dy * dy > 144) cancelLongPress(); // moved > 12px: it's a drag
+  });
+  boardEl.addEventListener('pointerup', cancelLongPress);
+  boardEl.addEventListener('pointercancel', cancelLongPress);
+  boardEl.addEventListener('dragstart', cancelLongPress);
+  boardEl.addEventListener('contextmenu', e => {
+    if (e.target.closest('.card')) e.preventDefault();
+  });
+
   // Desktop 3D card hover tilt (purely visual, fine-pointer only)
   initCardHoverTilt(document.getElementById('game-board'));
 }
@@ -1150,6 +1387,16 @@ document.getElementById('history-exit-btn').addEventListener('click', () => {
   showScreen('screen-title');
 });
 
+// ── How to Play + guide mode (Batch 2, item 5) ────────────────────
+document.getElementById('howto-btn').addEventListener('click', () => showHowto('title'));
+document.getElementById('howto-close-btn').addEventListener('click', closeHowto);
+document.getElementById('guide-toggle-btn').addEventListener('click', () => {
+  setGuideMode(guideMode === 'on' ? 'off' : 'on');
+  showToast(guideMode === 'on' ? 'ガイドモード：ON — 各ターンのはじめにヒントが出ます' : 'ガイドモード：OFF');
+});
+document.getElementById('game-howto-btn').addEventListener('click', () => showHowto('game'));
+syncGuideToggleBtn();
+
 // ── Fullscreen toggle (Phase 7-D, touch-landscape only via CSS) ───
 const fullscreenBtn = document.getElementById('fullscreen-btn');
 if (fullscreenBtn) {
@@ -1258,6 +1505,9 @@ export function renderBoard() {
   }
 
   updateCenterBtn();
+
+  // Guide hint for the current turn state (Batch 2, item 5).
+  updateGuideHint();
 
   // Emit read-only state-diff UI events for VFX / Sound listeners
   emitPostRenderDiff(GameState, preVfxDom);

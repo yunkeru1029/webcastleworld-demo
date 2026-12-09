@@ -496,6 +496,14 @@
       }
     }
   ];
+  function checkMagia(selectedCards) {
+    if (selectedCards.length === 0) return null;
+    if (!selectedCards.every((c) => c.faceUp)) return null;
+    for (const def of MAGIA_DEFS) {
+      if (def.check(selectedCards)) return def;
+    }
+    return null;
+  }
   function checkMagiaOptions(selectedCards) {
     if (selectedCards.length === 0) return [];
     if (!selectedCards.every((c) => c.faceUp)) return [];
@@ -856,6 +864,42 @@
     [w[fromIdx], w[toIdx]] = [w[toIdx], w[fromIdx]];
   }
 
+  // ui/card-detail.js
+  var ELEM_JA = { fire: "\u706B", water: "\u6C34", plant: "\u8349", light: "\u5149", dark: "\u95C7" };
+  function cardLevelFromImage(imageSrc) {
+    return typeof imageSrc === "string" && imageSrc.includes("-lv2-") ? 2 : 1;
+  }
+  function openCardDetail(imageSrc, element) {
+    if (!imageSrc) return;
+    let overlay = document.getElementById("card-detail-overlay");
+    if (!overlay) {
+      overlay = document.createElement("div");
+      overlay.id = "card-detail-overlay";
+      overlay.className = "card-detail-overlay";
+      overlay.setAttribute("role", "dialog");
+      overlay.setAttribute("aria-label", "\u30AB\u30FC\u30C9\u8A73\u7D30");
+      overlay.innerHTML = '<div class="card-detail-frame"><img class="card-detail-img" alt=""><div class="card-detail-info"></div><div class="card-detail-note">\u30AB\u30FC\u30C9\u306E\u6587\u5B57\u306F\u30A4\u30E9\u30B9\u30C8\u306E\u4E2D\u306B\u63CF\u304B\u308C\u3066\u3044\u307E\u3059</div><button type="button" class="card-detail-close">\u2715 \u9589\u3058\u308B</button></div>';
+      overlay.addEventListener("click", closeCardDetail);
+      document.body.appendChild(overlay);
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") closeCardDetail();
+      });
+    }
+    const img = overlay.querySelector(".card-detail-img");
+    img.src = imageSrc;
+    const lv = cardLevelFromImage(imageSrc);
+    const elemJa = ELEM_JA[element] || "";
+    const info = overlay.querySelector(".card-detail-info");
+    info.textContent = elemJa ? `${elemJa}\u5C5E\u6027 \u30FB ${lv === 2 ? "\u2605\u2605 Lv2" : "\u2605 Lv1"}` : lv === 2 ? "\u2605\u2605 Lv2" : "\u2605 Lv1";
+    overlay.classList.add("show");
+    document.body.classList.add("card-detail-open");
+  }
+  function closeCardDetail() {
+    const overlay = document.getElementById("card-detail-overlay");
+    if (overlay) overlay.classList.remove("show");
+    document.body.classList.remove("card-detail-open");
+  }
+
   // ui/outgame.js
   var LV1_ELEM_ORDER = ["fire", "water", "plant", "light", "dark"];
   var LV2_ELEM_ORDER = ["fire", "water", "plant"];
@@ -957,6 +1001,7 @@
       thumb.className = "deck-card-thumb";
       thumb.draggable = false;
       thumbWrap.appendChild(thumb);
+      thumbWrap.addEventListener("click", () => openCardDetail(ELEM_PREVIEW_CARD[elem], elem));
       const emblem = document.createElement("img");
       emblem.src = ELEM_EMBLEM[elem];
       emblem.alt = `${ELEM_EN_NAME[elem]} emblem`;
@@ -1003,6 +1048,7 @@
       thumb.className = "deck-card-thumb";
       thumb.draggable = false;
       thumbWrap.appendChild(thumb);
+      thumbWrap.addEventListener("click", () => openCardDetail(LV2_PREVIEW_CARD[elem], elem));
       if (isLocked) {
         const lockSeal = document.createElement("div");
         lockSeal.className = "deck-lock-seal";
@@ -1028,6 +1074,14 @@
         if (label) label.insertAdjacentElement("afterend", capBadge);
       }
     });
+    const startBtnEl = container.querySelector("#deck-start-btn");
+    if (startBtnEl && !container.querySelector(".deck-notes")) {
+      const notes = document.createElement("div");
+      notes.className = "deck-notes";
+      const u = SessionState.lv2Unlocked;
+      notes.innerHTML = `<div class="deck-note"><span class="deck-note-q">\u5149\u30FB\u95C7\u306E MAX 5 \u3068\u306F\uFF1F</span>\u5149\u3068\u95C7\u306F\u6700\u521D 5 \u679A\u307E\u3067\u3057\u304B\u5165\u308C\u3089\u308C\u307E\u305B\u3093\u3002\u52DD\u5229\u5831\u916C\u3067\u4E0A\u9650\u304C 1 \u305A\u3064\u4E0A\u304C\u308A\u3001\u6700\u5927 10 \u679A\u307E\u3067\u5165\u308C\u3089\u308C\u307E\u3059\u3002\uFF08\u73FE\u5728\uFF1A\u5149 MAX ${SessionState.lightMax} \uFF0F \u95C7 MAX ${SessionState.darkMax}\uFF09</div><div class="deck-note"><span class="deck-note-q">\u2605\u2605\u30AB\u30FC\u30C9\u3068\u306F\uFF1F</span>\u706B\u30FB\u6C34\u30FB\u8349\u306E\u7279\u5225\u306A\u30AB\u30FC\u30C9\u3002\u52DD\u5229\u5831\u916C\u3067 1 \u7A2E\u305A\u3064\u89E3\u653E\u3055\u308C\u307E\u3059\u3002\u89E3\u653E\u6E08\u307F\uFF1A\u706B ${u.fire || 0}/1 \u30FB \u6C34 ${u.water || 0}/2 \u30FB \u8349 ${u.plant || 0}/4</div><div class="deck-note deck-note-tip">\u30AB\u30FC\u30C9\u306E\u7D75\u3092\u30BF\u30C3\u30D7\u3059\u308B\u3068\u5927\u304D\u304F\u8868\u793A\u3067\u304D\u307E\u3059\u3002</div>`;
+      startBtnEl.insertAdjacentElement("beforebegin", notes);
+    }
   }
   function getElementEmblemPath(element) {
     return ELEM_EMBLEM[element] || "metadeta/elem-light.png";
@@ -1144,6 +1198,12 @@
     if (count <= 2 && count > 0) header.classList.add("castle-critical");
     if (count === 0) header.classList.add("castle-cleared");
     header.innerHTML = `<span class="zone-label castle-title">CASTLE</span><span class="castle-shield-badge" title="Remaining Castle Cards"><svg class="castle-shield-svg" viewBox="0 0 28 32" aria-hidden="true"><path d="M14 1.5L25.5 6V15.2C25.5 22.3 20.6 27.9 14 30.5C7.4 27.9 2.5 22.3 2.5 15.2V6L14 1.5Z"/></svg><span class="castle-shield-num">${count}</span></span>`;
+    if (count > 0) {
+      const hint = document.createElement("span");
+      hint.className = "castle-win-hint";
+      hint.textContent = side === "player" ? `\u3042\u3068 ${count} \u679A\u3067\u52DD\u5229` : `CPU \u3042\u3068 ${count} \u679A`;
+      header.appendChild(hint);
+    }
     return header;
   }
   function renderStackPile(zone, label, count, kind) {
@@ -4892,6 +4952,36 @@
   }
 
   // main.js
+  var GUIDE_STORAGE_KEY = "wcw-guide-mode";
+  var guideMode = "on";
+  try {
+    const saved = window.localStorage && localStorage.getItem(GUIDE_STORAGE_KEY);
+    if (saved === "off") guideMode = "off";
+  } catch (e) {
+  }
+  function setGuideMode(mode) {
+    guideMode = mode === "off" ? "off" : "on";
+    try {
+      localStorage.setItem(GUIDE_STORAGE_KEY, guideMode);
+    } catch (e) {
+    }
+    syncGuideToggleBtn();
+  }
+  function syncGuideToggleBtn() {
+    const btn = document.getElementById("guide-toggle-btn");
+    if (!btn) return;
+    btn.textContent = guideMode === "on" ? "\u30AC\u30A4\u30C9\uFF1AON" : "\u30AC\u30A4\u30C9\uFF1AOFF";
+    btn.setAttribute("aria-pressed", guideMode === "on" ? "true" : "false");
+  }
+  var howtoReturnTo = "screen-title";
+  function showHowto(from) {
+    howtoReturnTo = from === "screen-game" ? "screen-game" : "screen-title";
+    showScreen("screen-howto");
+  }
+  function closeHowto() {
+    showScreen(howtoReturnTo);
+    if (howtoReturnTo === "screen-game") renderBoard();
+  }
   initSoundSystem();
   setRenderCallback(() => renderBoard());
   function canFillBattle() {
@@ -5033,6 +5123,8 @@
   function startGame() {
     const cpuCounts = { fire: 6, water: 6, plant: 6, light: 6, dark: 6 };
     GameState.init(GameState.deckCounts, cpuCounts, GameState.deckLv2Counts);
+    lastGuideKey = "";
+    guideSetupShown = false;
     showScreen("screen-game");
     if (!interactionsInitialized) {
       initPlayerInteractions();
@@ -5241,6 +5333,110 @@
       el.classList.remove("is-used");
     }
   }
+  function buildBattleDetailFromState() {
+    const rolls = GameState.battleRolls;
+    const outcome = GameState.pendingBattleResult;
+    if (!rolls || !outcome) return null;
+    let pCard = GameState.player.battle;
+    let cCard = GameState.cpu.battle;
+    if (outcome === "player") {
+      cCard = GameState.cpu.discard[GameState.cpu.discard.length - 1];
+    } else if (outcome === "cpu") {
+      pCard = GameState.player.discard[GameState.player.discard.length - 1];
+    } else {
+      pCard = GameState.player.discard[GameState.player.discard.length - 1];
+      cCard = GameState.cpu.discard[GameState.cpu.discard.length - 1];
+    }
+    if (!pCard || !cCard) return null;
+    const affinity = getBattleAffinityPreview(pCard, cCard);
+    const loserElem = outcome === "player" ? cCard.element : outcome === "cpu" ? pCard.element : null;
+    const release = outcome === "draw" ? 0 : loserElem === "light" || loserElem === "dark" ? 2 : 1;
+    return {
+      pElem: pCard.element,
+      cElem: cCard.element,
+      pMax: affinity.player?.max ?? 100,
+      cMax: affinity.cpu?.max ?? 100,
+      pRoll: rolls.player,
+      cRoll: rolls.cpu,
+      outcome,
+      release,
+      pCastleAfter: GameState.player.castle.length,
+      cCastleAfter: GameState.cpu.castle.length
+    };
+  }
+  function battleDetailLines(detail) {
+    if (!detail) return { calc: "", release: "" };
+    const pLabel = ELEMENTS[detail.pElem]?.label || detail.pElem;
+    const cLabel = ELEMENTS[detail.cElem]?.label || detail.cElem;
+    const calc = `${pLabel} ${detail.pRoll}\uFF081\u301C${detail.pMax}\uFF09 vs ${cLabel} ${detail.cRoll}\uFF081\u301C${detail.cMax}\uFF09`;
+    let release = "";
+    if (detail.outcome === "player") {
+      release = `\u52DD\u5229\uFF01CASTLE\u304B\u3089${detail.release}\u679A\u624B\u672D\u3078\uFF01\u3042\u3068${detail.pCastleAfter}\u679A\u3067\u52DD\u5229`;
+    } else if (detail.outcome === "cpu") {
+      release = `\u6557\u5317\u2026CPU\u306ECASTLE\u304B\u3089${detail.release}\u679A\u624B\u672D\u3078\u3002CPU\u3042\u3068${detail.cCastleAfter}\u679A\u3067\u52DD\u5229`;
+    } else {
+      release = "\u540C\u5024\uFF01\u4E21\u65B9\u306EBATTLE\u30AB\u30FC\u30C9\u304C\u6368\u3066\u672D\u3078\u30FB\u30EA\u30EA\u30FC\u30B9\u306A\u3057";
+    }
+    return { calc, release };
+  }
+  var lastGuideKey = "";
+  var guideSetupShown = false;
+  function anyMagiaAvailable() {
+    if (GameState.magiaUsedThisTurn !== null) return null;
+    const faceUp = GameState.player.wall.filter((c) => c && c.faceUp);
+    if (faceUp.length < 2) return null;
+    const n = faceUp.length;
+    for (let size = 2; size <= n; size++) {
+      const idx = Array.from({ length: size }, (_, i) => i);
+      while (true) {
+        const def = checkMagia(idx.map((i) => faceUp[i]));
+        if (def && canAffordMagia(def)) return def;
+        let k = size - 1;
+        while (k >= 0 && idx[k] === n - size + k) k--;
+        if (k < 0) break;
+        idx[k]++;
+        for (let j = k + 1; j < size; j++) idx[j] = idx[j - 1] + 1;
+      }
+    }
+    return null;
+  }
+  function updateGuideHint() {
+    if (guideMode !== "on") return;
+    if (GameState.turn !== "player") return;
+    if (GameState.pendingBattleResult) return;
+    const faceUpWall = GameState.player.wall.filter((c) => c && c.faceUp);
+    const magia = GameState.phase === "action" ? anyMagiaAvailable() : null;
+    const key = [
+      GameState.phase,
+      GameState.actionUsed ? "used" : "ready",
+      faceUpWall.length,
+      magia ? magia.id : "",
+      GameState.player.battle ? "b" : "-",
+      GameState.cpu.battle ? "c" : "-"
+    ].join("|");
+    if (key === lastGuideKey) return;
+    lastGuideKey = key;
+    let msg = null;
+    if (GameState.phase === "fillBattle") {
+      msg = "BATTLE \u304C\u7A7A\u3067\u3059\u3002WALL \u306E\u30AB\u30FC\u30C9\u3092\u30BF\u30C3\u30D7\u3057\u3066 BATTLE \u3078\u7F6E\u3053\u3046";
+    } else if (GameState.phase !== "action") {
+      msg = null;
+    } else if (!guideSetupShown) {
+      guideSetupShown = true;
+      msg = "\u3042\u306A\u305F\u304C\u5148\u884C\u3067\u3059\u3002\u6700\u521D\u306B 1 \u679A\u5F15\u3044\u305F\u72B6\u614B\u304B\u3089\u59CB\u307E\u308A\u307E\u3059\u3002\u307E\u305A WALL \u306E\u30AB\u30FC\u30C9\u3092 1 \u679A\u8868\u306B\u3057\u3088\u3046";
+    } else if (GameState.actionUsed) {
+      msg = "\u30A2\u30AF\u30B7\u30E7\u30F3\u6E08\u307F\u3002TURN END \u3067\u30BF\u30FC\u30F3\u3092\u7D42\u3048\u3088\u3046";
+    } else if (magia) {
+      msg = "CASTLE MAGIA \u304C\u4F7F\u3048\u308B\uFF01\u8868\u306E WALL \u30AB\u30FC\u30C9\u3092\u30BF\u30C3\u30D7\u3057\u3066\u5F79\u3092\u9078\u307C\u3046";
+    } else if (faceUpWall.length === 0) {
+      msg = "\u307E\u305A WALL \u306E\u30AB\u30FC\u30C9\u3092 1 \u679A\u30BF\u30C3\u30D7\u3057\u3066\u8868\u306B\u3057\u3088\u3046";
+    } else if (GameState.player.battle && GameState.cpu.battle) {
+      msg = "GO TO BATTLE \u3067\u52DD\u8CA0\uFF01\u6709\u5229\u306A\u5C5E\u6027\u306F 1\u301C200 \u306E\u4E71\u6570\u306B\u306A\u308B\u3088";
+    } else {
+      msg = "WALL \u3092\u8868\u306B\u3059\u308B\u30FB\u624B\u672D\u3092 WALL \u306B\u51FA\u3059\u30FB\u30D0\u30C8\u30EB\u5BA3\u8A00 \u2014 1\u30BF\u30FC\u30F3\u306B1\u3064\u3060\u3051";
+    }
+    if (msg) showToast(msg);
+  }
   function updateCenterBtn() {
     const btn = document.getElementById("center-btn");
     const endBtn = document.getElementById("turn-end-btn");
@@ -5272,14 +5468,16 @@
     if (cpuBadge) cpuBadge.style.display = "none";
     if (GameState.pendingBattleResult) {
       const r = GameState.pendingBattleResult;
+      const detail = buildBattleDetailFromState();
+      const lines = battleDetailLines(detail);
       if (r === "draw") {
-        btn.textContent = "DRAW  \u25B6";
+        btn.innerHTML = `<span class="btn-main-text">DRAW  \u25B6</span>` + (lines.calc ? `<span class="btn-sub">${lines.calc}</span>` : "") + (lines.release ? `<span class="btn-sub">${lines.release}</span>` : "");
         btn.className = "center-btn btn-waiting";
       } else if (r === "player") {
-        btn.textContent = "You Win!  \u25B6";
+        btn.innerHTML = `<span class="btn-main-text">You Win!  \u25B6</span>` + (lines.calc ? `<span class="btn-sub">${lines.calc}</span>` : "") + (lines.release ? `<span class="btn-sub">${lines.release}</span>` : "");
         btn.className = "center-btn btn-win";
       } else {
-        btn.textContent = "You Lose!  \u25B6";
+        btn.innerHTML = `<span class="btn-main-text">You Lose!  \u25B6</span>` + (lines.calc ? `<span class="btn-sub">${lines.calc}</span>` : "") + (lines.release ? `<span class="btn-sub">${lines.release}</span>` : "");
         btn.className = "center-btn btn-lose";
       }
       const advance = () => {
@@ -5664,6 +5862,74 @@
         if (selectionState) clearSelection();
       }
     });
+    const boardEl = document.getElementById("game-board");
+    let lpTimer = null;
+    let lpCard = null;
+    let lpStart = null;
+    function resolveDetailCard(target) {
+      const cardEl = target.closest(".card");
+      if (!cardEl) return null;
+      if (target.closest("#player-hand .card")) {
+        const card = GameState.player.hand[parseInt(cardEl.dataset.index ?? "0")];
+        return card && card.faceUp ? card : null;
+      }
+      if (target.closest("#player-wall .card")) {
+        const slot = cardEl.closest(".wall-slot");
+        const card = GameState.player.wall[parseInt(slot?.dataset.slotIndex ?? "-1")];
+        return card && card.faceUp ? card : null;
+      }
+      if (target.closest("#player-battle .card")) {
+        const card = GameState.player.battle;
+        return card && card.faceUp ? card : null;
+      }
+      if (target.closest("#cpu-battle .card")) {
+        const card = GameState.cpu.battle;
+        return card && card.faceUp ? card : null;
+      }
+      if (target.closest("#cpu-wall .card")) {
+        const slot = cardEl.closest(".wall-slot");
+        const card = GameState.cpu.wall[parseInt(slot?.dataset.slotIndex ?? "-1")];
+        return card && card.faceUp ? card : null;
+      }
+      return null;
+    }
+    function cancelLongPress() {
+      if (lpTimer) clearTimeout(lpTimer);
+      lpTimer = null;
+      lpCard = null;
+      lpStart = null;
+    }
+    boardEl.addEventListener("pointerdown", (e) => {
+      if (e.target.closest(".action-overlay")) return;
+      const card = resolveDetailCard(e.target);
+      if (!card) return;
+      lpCard = card;
+      lpStart = { x: e.clientX, y: e.clientY };
+      clearTimeout(lpTimer);
+      lpTimer = setTimeout(() => {
+        openCardDetail(lpCard.image, lpCard.element);
+        const swallow = (ev) => {
+          ev.stopPropagation();
+          ev.preventDefault();
+          document.removeEventListener("click", swallow, true);
+        };
+        document.addEventListener("click", swallow, true);
+        setTimeout(() => document.removeEventListener("click", swallow, true), 900);
+        cancelLongPress();
+      }, 500);
+    });
+    boardEl.addEventListener("pointermove", (e) => {
+      if (!lpStart) return;
+      const dx = e.clientX - lpStart.x;
+      const dy = e.clientY - lpStart.y;
+      if (dx * dx + dy * dy > 144) cancelLongPress();
+    });
+    boardEl.addEventListener("pointerup", cancelLongPress);
+    boardEl.addEventListener("pointercancel", cancelLongPress);
+    boardEl.addEventListener("dragstart", cancelLongPress);
+    boardEl.addEventListener("contextmenu", (e) => {
+      if (e.target.closest(".card")) e.preventDefault();
+    });
     initCardHoverTilt(document.getElementById("game-board"));
   }
   function handleWallDrop(drag, wallIdx, slotEl) {
@@ -5839,6 +6105,14 @@ https://game.webcastleworld.com`;
     SessionState.reset();
     showScreen("screen-title");
   });
+  document.getElementById("howto-btn").addEventListener("click", () => showHowto("title"));
+  document.getElementById("howto-close-btn").addEventListener("click", closeHowto);
+  document.getElementById("guide-toggle-btn").addEventListener("click", () => {
+    setGuideMode(guideMode === "on" ? "off" : "on");
+    showToast(guideMode === "on" ? "\u30AC\u30A4\u30C9\u30E2\u30FC\u30C9\uFF1AON \u2014 \u5404\u30BF\u30FC\u30F3\u306E\u306F\u3058\u3081\u306B\u30D2\u30F3\u30C8\u304C\u51FA\u307E\u3059" : "\u30AC\u30A4\u30C9\u30E2\u30FC\u30C9\uFF1AOFF");
+  });
+  document.getElementById("game-howto-btn").addEventListener("click", () => showHowto("game"));
+  syncGuideToggleBtn();
   var fullscreenBtn = document.getElementById("fullscreen-btn");
   if (fullscreenBtn) {
     const isFs = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
@@ -5923,6 +6197,7 @@ https://game.webcastleworld.com`;
       else selectionState = null;
     }
     updateCenterBtn();
+    updateGuideHint();
     emitPostRenderDiff(GameState, preVfxDom);
     const canShowCombo = GameState.turn === "player" && GameState.phase === "action" && GameState.magiaUsedThisTurn === null && magiaSelected.size >= 2;
     const activeMagiaOpts = canShowCombo ? getMagiaOptionsFromSelected() : [];

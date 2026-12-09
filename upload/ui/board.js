@@ -158,6 +158,15 @@ export function createCastleHeader(count, side) {
       `<span class="castle-shield-num">${count}</span>` +
     '</span>';
 
+  // Batch 2, item 6: always show how many castle cards are left to win,
+  // so the "winner's own castle decreases" rule is visible at a glance.
+  if (count > 0) {
+    const hint = document.createElement('span');
+    hint.className = 'castle-win-hint';
+    hint.textContent = side === 'player' ? `あと ${count} 枚で勝利` : `CPU あと ${count} 枚`;
+    header.appendChild(hint);
+  }
+
   return header;
 }
 

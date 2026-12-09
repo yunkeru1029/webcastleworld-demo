@@ -1,4 +1,5 @@
 import { SessionState } from '../game/session.js';
+import { openCardDetail } from './card-detail.js';
 
 const LV1_ELEM_ORDER = ['fire', 'water', 'plant', 'light', 'dark'];
 const LV2_ELEM_ORDER = ['fire', 'water', 'plant'];
@@ -134,6 +135,8 @@ export function enhanceDeckBuilder() {
     thumb.className = 'deck-card-thumb';
     thumb.draggable = false;
     thumbWrap.appendChild(thumb);
+    // Batch 2, item 8: tap a preview card to see it large.
+    thumbWrap.addEventListener('click', () => openCardDetail(ELEM_PREVIEW_CARD[elem], elem));
 
     const emblem = document.createElement('img');
     emblem.src = ELEM_EMBLEM[elem];
@@ -192,6 +195,8 @@ export function enhanceDeckBuilder() {
     thumb.className = 'deck-card-thumb';
     thumb.draggable = false;
     thumbWrap.appendChild(thumb);
+    // Batch 2, item 8: tap a preview card to see it large.
+    thumbWrap.addEventListener('click', () => openCardDetail(LV2_PREVIEW_CARD[elem], elem));
 
     if (isLocked) {
       const lockSeal = document.createElement('div');
@@ -230,6 +235,23 @@ export function enhanceDeckBuilder() {
       if (label) label.insertAdjacentElement('afterend', capBadge);
     }
   });
+
+  // 6. Batch 2, item 16: explain the Light/Dark MAX 5 cap and ★★ unlocks.
+  const startBtnEl = container.querySelector('#deck-start-btn');
+  if (startBtnEl && !container.querySelector('.deck-notes')) {
+    const notes = document.createElement('div');
+    notes.className = 'deck-notes';
+    const u = SessionState.lv2Unlocked;
+    notes.innerHTML =
+      '<div class="deck-note"><span class="deck-note-q">光・闇の MAX 5 とは？</span>' +
+      '光と闇は最初 5 枚までしか入れられません。勝利報酬で上限が 1 ずつ上がり、最大 10 枚まで入れられます。' +
+      `（現在：光 MAX ${SessionState.lightMax} ／ 闇 MAX ${SessionState.darkMax}）</div>` +
+      '<div class="deck-note"><span class="deck-note-q">★★カードとは？</span>' +
+      '火・水・草の特別なカード。勝利報酬で 1 種ずつ解放されます。' +
+      `解放済み：火 ${u.fire || 0}/1 ・ 水 ${u.water || 0}/2 ・ 草 ${u.plant || 0}/4</div>` +
+      '<div class="deck-note deck-note-tip">カードの絵をタップすると大きく表示できます。</div>';
+    startBtnEl.insertAdjacentElement('beforebegin', notes);
+  }
 }
 
 /**

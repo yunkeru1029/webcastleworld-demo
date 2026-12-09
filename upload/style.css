@@ -259,7 +259,7 @@ body {
   box-shadow: 0 0.3vh 1vh rgba(0,0,0,.7);
   position: relative;
 }
-.card img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.card img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .card-empty {
   width: var(--card-w);
   height: var(--card-h);
@@ -1908,13 +1908,13 @@ html, body {
 .deck-card-thumb {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   display: block;
-  transition: transform 0.25s ease;
+  transition: filter 0.25s ease;
 }
 @media (hover: hover) {
   .deck-col:not(.deck-col-disabled):hover .deck-card-thumb {
-    transform: scale(1.06);
+    filter: brightness(1.12);
   }
 }
 
@@ -5256,3 +5256,211 @@ html, body {
   .audio-pop-header { padding-bottom: 6px; margin-bottom: 7px; }
   .audio-pop-row + .audio-pop-row { margin-top: 8px; }
 }
+
+/* ══════════════════════════════════════════════════════════════════════
+   Batch 2 — 初見対応（あそびかた／ガイド／計算表示／カード詳細）
+   ──────────────────────────────────────────────────────────────────── */
+
+/* ── Center button sub-lines may wrap (battle calculation display) ── */
+.center-btn .btn-sub { white-space: normal; }
+
+/* ── Title screen: how-to + guide toggle ── */
+.title-sub-btns {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+.title-sub-btns .title-btn {
+  min-width: 0;
+  padding: 10px 22px;
+  font-size: clamp(12px, 1.5vh, 15px);
+}
+.guide-toggle-btn[aria-pressed="false"] {
+  opacity: 0.75;
+}
+
+/* ── "？" button on the game screen center bar ── */
+.howto-fab {
+  flex-shrink: 0;
+  width: clamp(30px, 4.4vh, 40px);
+  height: clamp(30px, 4.4vh, 40px);
+  border-radius: 50%;
+  border: 1.5px solid var(--gold-bright, #d4af37);
+  background: rgba(9, 12, 24, 0.92);
+  color: var(--gold-pale, #f5d98e);
+  font-family: var(--font-display, serif);
+  font-size: clamp(15px, 2.2vh, 20px);
+  font-weight: 900;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.55), 0 0 12px rgba(212, 175, 55, 0.25);
+}
+@media (hover: hover) {
+  .howto-fab:hover { filter: brightness(1.15); }
+}
+
+/* ── How to Play screen ── */
+.howto-container {
+  width: min(94vw, 860px);
+  max-height: 94vh;
+  margin: 3vh auto;
+  padding: clamp(14px, 2.5vh, 26px) clamp(16px, 3vw, 34px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.howto-header { text-align: center; flex-shrink: 0; }
+.howto-heading {
+  font-family: var(--font-display, serif);
+  font-size: clamp(20px, 3.2vh, 30px);
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  color: var(--ivory, #f8eed6);
+  margin: 2px 0 6px;
+}
+.howto-body {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding-right: 4px;
+  margin: 10px 0 14px;
+  text-align: left;
+  font-size: clamp(12px, 1.6vh, 15px);
+  line-height: 1.75;
+  color: var(--ivory-muted, #cfc2a3);
+}
+.howto-section { margin-bottom: 16px; }
+.howto-section h3 {
+  font-family: var(--font-display, serif);
+  font-size: clamp(14px, 2vh, 18px);
+  color: var(--gold-pale, #f5d98e);
+  letter-spacing: 0.08em;
+  margin: 0 0 4px;
+  border-bottom: 1px solid rgba(212, 175, 55, 0.35);
+  padding-bottom: 3px;
+}
+.howto-section p { margin: 4px 0; }
+.howto-section ul, .howto-section ol { margin: 4px 0 4px 1.2em; padding: 0; }
+.howto-section li { margin: 2px 0; }
+.howto-section b { color: var(--ivory, #f8eed6); }
+.howto-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 6px 0;
+  font-size: clamp(11px, 1.5vh, 14px);
+}
+.howto-table th, .howto-table td {
+  border: 1px solid rgba(212, 175, 55, 0.3);
+  padding: 4px 7px;
+  text-align: left;
+  vertical-align: top;
+}
+.howto-table th {
+  background: rgba(212, 175, 55, 0.16);
+  color: var(--gold-pale, #f5d98e);
+  white-space: nowrap;
+}
+.howto-btns { flex-shrink: 0; text-align: center; }
+
+/* ── Card detail overlay (long-press / tap) ── */
+.card-detail-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  background: rgba(3, 5, 10, 0.88);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  cursor: pointer;
+  padding: 12px;
+}
+.card-detail-overlay.show { display: flex; }
+.card-detail-frame {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-width: 94vw;
+  max-height: 94vh;
+}
+.card-detail-img {
+  max-width: min(88vw, 52vh);
+  max-height: 76vh;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 10px;
+  border: 2px solid var(--gold-bright, #d4af37);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.9), 0 0 30px rgba(212, 175, 55, 0.35);
+  background: #111;
+}
+.card-detail-info {
+  font-family: var(--font-display, serif);
+  font-size: clamp(14px, 2.2vh, 19px);
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: var(--gold-pale, #f5d98e);
+  text-shadow: 0 1px 4px #000;
+}
+.card-detail-note {
+  font-size: clamp(10px, 1.4vh, 13px);
+  color: var(--ivory-muted, #cfc2a3);
+}
+.card-detail-close {
+  margin-top: 2px;
+  padding: 8px 26px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(56, 62, 78, 0.95);
+  color: var(--ivory, #f8eed6);
+  font-family: var(--font-ui, sans-serif);
+  font-size: clamp(12px, 1.7vh, 15px);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* ── Deck builder notes (MAX 5 / ★★ explanations) ── */
+.deck-notes {
+  margin: 10px auto 4px;
+  max-width: 640px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: left;
+}
+.deck-note {
+  font-size: clamp(11px, 1.5vh, 13.5px);
+  line-height: 1.6;
+  color: var(--ivory-muted, #cfc2a3);
+  background: rgba(212, 175, 55, 0.07);
+  border: 1px solid rgba(212, 175, 55, 0.25);
+  border-radius: 8px;
+  padding: 7px 12px;
+}
+.deck-note-q {
+  font-weight: 800;
+  color: var(--gold-pale, #f5d98e);
+  margin-right: 4px;
+}
+.deck-note-tip { opacity: 0.85; }
+
+/* ── Deck preview thumbnails open the detail view ── */
+.deck-thumb-frame { cursor: pointer; }
+
+/* ── Castle "あと N 枚で勝利" hint ── */
+.castle-header { flex-wrap: wrap; }
+.castle-win-hint {
+  flex: 1 1 100%;
+  text-align: center;
+  font-family: var(--font-ui, sans-serif);
+  font-size: clamp(9px, 1.2vh, 12px);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--gold-pale, #f5d98e);
+  text-shadow: 0 1px 3px #000;
+  white-space: nowrap;
+}
+.castle-header-cpu .castle-win-hint { color: #e3c8ff; }

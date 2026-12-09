@@ -99,6 +99,111 @@
         <button id="game-start-btn" class="title-btn arcane-btn-primary">
           <span class="btn-label">GAME START</span>
         </button>
+        <div class="title-sub-btns">
+          <button id="howto-btn" class="title-btn btn-secondary" type="button">あそびかた</button>
+          <button id="guide-toggle-btn" class="title-btn btn-secondary guide-toggle-btn" type="button" aria-pressed="true">ガイド：ON</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- How to Play Screen (Batch 2, item 5) -->
+  <div id="screen-howto" class="screen">
+    <div class="howto-container arcane-panel">
+      <div class="howto-header">
+        <div class="arcane-eyebrow">HOW TO PLAY</div>
+        <h2 class="howto-heading">あそびかた</h2>
+        <div class="arcane-divider"></div>
+      </div>
+      <div class="howto-body">
+        <section class="howto-section">
+          <h3>勝ち方</h3>
+          <p>CASTLE（城）のカードが <b>0 枚になった方が勝利</b>です。バトルに勝つと、勝った方の CASTLE からカードが <b>手札へ 1 枚</b>移ります（これを <b>release</b> と呼びます）。負けたカードが<b>光・闇なら 2 枚</b>移ります。つまり勝てば勝つほど自分の CASTLE が減り、0 枚で勝利です。勝っても自分の城が減るのは、バグではなくルールです。</p>
+        </section>
+        <section class="howto-section">
+          <h3>盤面の見方</h3>
+          <ul>
+            <li><b>CASTLE</b>：城。6 枚のピラミッド。0 枚で勝利。</li>
+            <li><b>WALL</b>：壁。5 枚。表の組み合わせで CASTLE MAGIA を発動。</li>
+            <li><b>BATTLE</b>：決闘場。1 枚。相手の BATTLE と勝負する。</li>
+            <li><b>HAND</b>：手札。WALL に出したり、MAGIA のコストに使う。</li>
+            <li><b>DECK</b>：山札。0 枚になったら DISCARD（捨て札）をシャッフルして戻す。</li>
+          </ul>
+        </section>
+        <section class="howto-section">
+          <h3>1ターンの流れ</h3>
+          <ol>
+            <li>BATTLE が空なら、WALL から 1 枚補充する（必須）。</li>
+            <li>DECK からカードを 1 枚引く。</li>
+            <li><b>アクションを 1 つだけ</b>選ぶ（下の4つから1つ）。
+              <ul>
+                <li>3-1：WALL・BATTLE のカード 1 枚を裏から表にする</li>
+                <li>3-2：BATTLE と WALL のカードを 1 枚入れ替える</li>
+                <li>3-3：手札のカードを WALL に出す</li>
+                <li>3-4：バトル宣言（BATTLE 同士で勝負）</li>
+              </ul>
+            </li>
+            <li>CASTLE MAGIA は、自分のターンならいつでも使える。</li>
+            <li>TURN END でターンを終える。</li>
+          </ol>
+        </section>
+        <section class="howto-section">
+          <h3>属性相性</h3>
+          <table class="howto-table">
+            <tr><th>属性</th><th>強い相手</th></tr>
+            <tr><td>🔥 火</td><td>草に強い</td></tr>
+            <tr><td>💧 水</td><td>火に強い</td></tr>
+            <tr><td>🌿 草</td><td>水に強い</td></tr>
+            <tr><td>✨ 光</td><td>火・水・草に強い</td></tr>
+            <tr><td>🌙 闇</td><td>火・水・草に強い</td></tr>
+          </table>
+          <p>光と闇はお互いに強い。バトルは乱数で決まる：<b>有利な方は 1〜200、不利・同じ属性は 1〜100</b>。両方 1〜200 のときは <b>CLASH</b>（引き分けになりやすい）。数字が大きい方が勝ち。同値なら引き分けで、両方の BATTLE カードが捨て札へ。</p>
+          <p>例：水 81（1〜200） vs 火 46（1〜100）→ 水の勝ち。</p>
+        </section>
+        <section class="howto-section">
+          <h3>CASTLE MAGIA（必殺技）</h3>
+          <p>WALL の表カードの組み合わせで発動。手札をコストとして捨てる。自分のターンに 1 回まで。</p>
+          <table class="howto-table">
+            <tr><th>役</th><th>条件</th><th>コスト</th><th>効果</th></tr>
+            <tr><td>ワンペア</td><td>同じ属性 2 枚</td><td>手札 2 枚</td><td>DECK から 1 枚引く</td></tr>
+            <tr><td>ツーペア</td><td>2 組のペア</td><td>手札 3 枚</td><td>相手の WALL / BATTLE 1 枚を破壊し、相手手札から 1 枚を裏で出す</td></tr>
+            <tr><td>スリーカード</td><td>同じ属性 3 枚</td><td>手札 3 枚</td><td>相手の表カード 1 枚を裏返す</td></tr>
+            <tr><td>ストレート</td><td>5 枚すべて異なる属性</td><td>手札すべて</td><td>お互いの手札をすべて捨てる</td></tr>
+            <tr><td>フルハウス</td><td>3 枚＋2 枚</td><td>手札 3 枚</td><td>相手の WALL と BATTLE を入れ替える</td></tr>
+            <tr><td>4カード</td><td>同じ属性 4 枚</td><td>手札 4 枚</td><td>相手の CASTLE に相手手札から最大 2 枚追加</td></tr>
+            <tr><td>5カード</td><td>火・水・草の同じ属性 5 枚</td><td>手札 4 枚</td><td>自分の CASTLE から 3 枚手札へ</td></tr>
+          </table>
+        </section>
+        <section class="howto-section">
+          <h3>表で置く・裏で置く（3-3）</h3>
+          <p>手札を WALL に出すとき、表か裏かを選べる。空き枠に置くときは相手の CASTLE は減らない。WALL のカードを壊して<b>表で置く</b>と、壊れたカードが<b>火・水・草なら相手の CASTLE が 1 枚、光・闇なら 2 枚</b>、手札へ移る（相手が勝利に近づくので注意）。<b>裏で置く</b>と減らない。</p>
+        </section>
+        <section class="howto-section">
+          <h3>はじめの配置</h3>
+          <p>あなたが<b>先行</b>です。最初に 1 枚引いた状態から始まるので、手札はあなた 1 枚・CPU 0 枚。CPU の WALL が減っていくのは、WALL が BATTLE カードの供給源だからです。DECK が 0 枚になったら DISCARD をシャッフルして DECK に戻します。</p>
+        </section>
+        <section class="howto-section">
+          <h3>ボタンの意味</h3>
+          <ul>
+            <li><b>GO TO BATTLE</b>：BATTLE 同士で勝負する。</li>
+            <li><b>TURN END</b>：ターンを終える。</li>
+            <li><b>Face UP</b>：カードを表にする（属性が見えるようになる）。</li>
+            <li><b>表で配置 / 裏で配置</b>：手札を WALL に出すときの向き。</li>
+            <li><b>CASTLE MAGIA</b>：WALL の表カードの組み合わせで必殺技を使う。</li>
+            <li><b>？</b>：この「あそびかた」を対戦中にも開ける。</li>
+          </ul>
+        </section>
+        <section class="howto-section">
+          <h3>カードを大きく見る</h3>
+          <p>対戦中、表向きのカードを<b>長押し</b>すると大きく表示され、下の文字まで読めます。デッキ編成画面ではカードの絵をタップすると大きく表示できます。</p>
+        </section>
+        <section class="howto-section">
+          <h3>ガイドモード</h3>
+          <p>ガイド ON のとき、各ターンのはじめに今できることを案内します。タイトル画面の「ガイド」ボタンで ON / OFF を切り替えられます。</p>
+        </section>
+      </div>
+      <div class="howto-btns">
+        <button id="howto-close-btn" class="title-btn arcane-btn-primary" type="button">閉じる</button>
       </div>
     </div>
   </div>
@@ -158,6 +263,7 @@
           <button id="center-btn"     class="center-btn btn-battle">GO TO BATTLE</button>
           <button id="center-btn-alt" class="center-btn btn-magia"  style="display:none"></button>
           <button id="turn-end-btn"   class="center-btn btn-end"    style="display:none">TURN END</button>
+          <button id="game-howto-btn" class="howto-fab" type="button" aria-label="あそびかたを開く" title="あそびかた">？</button>
         </div>
       </div>
 
