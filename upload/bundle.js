@@ -1,5 +1,5 @@
 (() => {
-  // upload/game/state.js
+  // game/state.js
   var ELEMENTS = {
     fire: { label: "\u706B", color: "#FF0000", prefix: "fire-lv1", count: 10 },
     water: { label: "\u6C34", color: "#0000FF", prefix: "water-lv1", count: 10 },
@@ -138,7 +138,7 @@
     }
   };
 
-  // upload/game/session.js
+  // game/session.js
   var LV2_CARDS = {
     fire: ["cards/fire-lv2-01.png"],
     water: ["cards/water-lv2-01.png", "cards/water-lv2-02.png"],
@@ -200,7 +200,7 @@
     }
   };
 
-  // upload/game/deck.js
+  // game/deck.js
   var TOTAL_REQUIRED = 30;
   var LV1_MIN = 5;
   function getDeckTotal(counts, lv2Counts) {
@@ -346,7 +346,7 @@
     updateTotal();
   }
 
-  // upload/game/battle.js
+  // game/battle.js
   function getAffinity(playerElem, cpuElem) {
     const LIGHT_DARK3 = ["light", "dark"];
     const BASIC3 = ["fire", "water", "plant"];
@@ -395,7 +395,7 @@
     return { playerRoll, cpuRoll, outcome };
   }
 
-  // upload/game/magia.js
+  // game/magia.js
   var MAGIA_DEFS = [
     {
       id: "five_card",
@@ -589,7 +589,7 @@
     cpu.wall[wi] = tmp;
   }
 
-  // upload/game/cpu.js
+  // game/cpu.js
   function getAffinity2(cpuElem, playerElem) {
     const LIGHT_DARK3 = ["light", "dark"];
     const BASIC3 = ["fire", "water", "plant"];
@@ -694,7 +694,7 @@
     executeMagia(def, target, "cpu");
   }
 
-  // upload/game/turn.js
+  // game/turn.js
   var _renderBoard = null;
   function setRenderCallback(fn) {
     _renderBoard = fn;
@@ -792,7 +792,7 @@
     }
   }
 
-  // upload/game/actions.js
+  // game/actions.js
   function canAct() {
     return GameState.turn === "player" && GameState.phase === "action" && !GameState.actionUsed;
   }
@@ -856,7 +856,7 @@
     [w[fromIdx], w[toIdx]] = [w[toIdx], w[fromIdx]];
   }
 
-  // upload/ui/outgame.js
+  // ui/outgame.js
   var LV1_ELEM_ORDER = ["fire", "water", "plant", "light", "dark"];
   var LV2_ELEM_ORDER = ["fire", "water", "plant"];
   var ELEM_PREVIEW_CARD = {
@@ -1033,7 +1033,7 @@
     return ELEM_EMBLEM[element] || "metadeta/elem-light.png";
   }
 
-  // upload/ui/board.js
+  // ui/board.js
   var ELEM_META = {
     fire: { key: "fire", en: "FIRE", ja: "\u706B" },
     water: { key: "water", en: "WATER", ja: "\u6C34" },
@@ -1096,7 +1096,7 @@
       cpu: { state: stateOf(cpuMax, playerMax), max: cpuMax, elem: cElem }
     };
   }
-  function renderAffinityBadge(container, info) {
+  function renderAffinityBadge(container, info, otherInfo = null, selfLabel = "", otherLabel = "") {
     if (!container) return;
     container.innerHTML = "";
     container.className = "battle-affinity";
@@ -1128,7 +1128,13 @@
         clash: "CLASH",
         even: "EVEN"
       };
-      textWrap.innerHTML = `<span class="affinity-state">${labelMap[info.state]}</span><span class="affinity-mult">\xD7${info.max}</span>`;
+      const bothKnown = otherInfo && typeof otherInfo.max === "number" && otherInfo.state !== "hidden" && otherInfo.state !== "element" && selfLabel && otherLabel;
+      if (bothKnown) {
+        textWrap.classList.add("affinity-text-dual");
+        textWrap.innerHTML = `<span class="affinity-row affinity-row-self"><span class="affinity-who">${selfLabel}</span><span class="affinity-state">${labelMap[info.state]}</span><span class="affinity-mult">\xD7${info.max}</span></span><span class="affinity-row affinity-row-other"><span class="affinity-who">${otherLabel}</span><span class="affinity-state">${labelMap[otherInfo.state]}</span><span class="affinity-mult">\xD7${otherInfo.max}</span></span>`;
+      } else {
+        textWrap.innerHTML = `<span class="affinity-state">${labelMap[info.state]}</span><span class="affinity-mult">\xD7${info.max}</span>`;
+      }
     }
     container.appendChild(textWrap);
   }
@@ -1232,7 +1238,7 @@
     });
   }
 
-  // upload/ui/events.js
+  // ui/events.js
   var listeners = /* @__PURE__ */ new Map();
   function onUIEvent(type, handler) {
     if (typeof handler !== "function") return () => {
@@ -1274,7 +1280,7 @@
     }
   }
 
-  // upload/ui/vfx.js
+  // ui/vfx.js
   var ELEM_PALETTE = {
     fire: { primary: "#ff3b2f", glow: "#ff8547", core: "#fff2cc", edge: "#ff6b4a" },
     water: { primary: "#2979ff", glow: "#4ce8ff", core: "#e6fcff", edge: "#58c8ff" },
@@ -2631,7 +2637,7 @@
     return controller;
   }
 
-  // upload/ui/magia-vfx.js
+  // ui/magia-vfx.js
   var MAGIA_META = {
     one_pair: {
       enRole: "1 PAIR",
@@ -3602,7 +3608,7 @@
     onUIEvent("vfx:reset", clearAllMagiaVfx);
   }
 
-  // upload/ui/vfx-bridge.js
+  // ui/vfx-bridge.js
   var LIGHT_DARK2 = ["light", "dark"];
   var BASIC2 = ["fire", "water", "plant"];
   var BEATS2 = { fire: "plant", plant: "water", water: "fire" };
@@ -4259,7 +4265,7 @@
     }
   }
 
-  // upload/ui/sound.js
+  // ui/sound.js
   var STORAGE_KEY = "wcw_audio_settings_v1";
   var DEFAULT_BGM_SRC = "audio/Haunted Castle Waltz.mp3";
   var BGM_SCENES = {
@@ -4885,7 +4891,7 @@
     bindAudioControlUI();
   }
 
-  // upload/main.js
+  // main.js
   initSoundSystem();
   setRenderCallback(() => renderBoard());
   function canFillBattle() {
@@ -4913,8 +4919,6 @@
   }
   var magiaSelected = /* @__PURE__ */ new Set();
   var magiaTargetMode = null;
-  var battleResultTimer = null;
-  var BATTLE_RESULT_AUTO_MS = 2e3;
   function canSelectMagia() {
     return GameState.turn === "player" && GameState.phase === "action" && GameState.magiaUsedThisTurn === null && magiaTargetMode === null;
   }
@@ -5086,6 +5090,9 @@
   function renderWall(zone, cards, visible, isPlayer = false) {
     zone.innerHTML = "";
     zone.className = `wall-zone wall-${isPlayer ? "player" : "cpu"}`;
+    if (isPlayer && GameState.turn === "player" && GameState.phase === "action" && GameState.actionUsed) {
+      zone.classList.add("wall-action-used");
+    }
     const lbl = document.createElement("div");
     lbl.className = "zone-label wall-label";
     lbl.textContent = "WALL";
@@ -5189,18 +5196,64 @@
   function renderStack(zone, label, count, kind = "deck") {
     renderStackPile(zone, label, count, kind);
   }
+  var toastTimer = null;
+  function showToast(msg) {
+    let toast = document.getElementById("toast");
+    if (!toast) {
+      toast = document.createElement("div");
+      toast.id = "toast";
+      toast.className = "toast";
+      toast.setAttribute("role", "status");
+      toast.setAttribute("aria-live", "polite");
+      document.body.appendChild(toast);
+    }
+    toast.textContent = msg;
+    toast.classList.add("show");
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.remove("show"), 2600);
+  }
+  function shakeButton(btn) {
+    if (!btn) return;
+    btn.classList.remove("btn-shake");
+    void btn.offsetWidth;
+    btn.classList.add("btn-shake");
+    setTimeout(() => btn.classList.remove("btn-shake"), 400);
+  }
+  function actionUsedReason() {
+    return "\u3053\u306E\u30BF\u30FC\u30F3\u306F\u30A2\u30AF\u30B7\u30E7\u30F3\u6E08\u307F\u3067\u3059";
+  }
+  function updateActionIndicator() {
+    const el = document.getElementById("action-indicator");
+    if (!el) return;
+    const show = GameState.turn === "player" && GameState.phase === "action" && !GameState.pendingBattleResult;
+    if (!show) {
+      el.style.display = "none";
+      return;
+    }
+    el.style.display = "";
+    if (GameState.actionUsed) {
+      el.textContent = "\u30A2\u30AF\u30B7\u30E7\u30F3\uFF1A\u4F7F\u7528\u6E08\u307F";
+      el.classList.add("is-used");
+      el.classList.remove("is-ready");
+    } else {
+      el.textContent = "\u30A2\u30AF\u30B7\u30E7\u30F3\uFF1A\u6B8B\u308A 1 \u56DE";
+      el.classList.add("is-ready");
+      el.classList.remove("is-used");
+    }
+  }
   function updateCenterBtn() {
     const btn = document.getElementById("center-btn");
     const endBtn = document.getElementById("turn-end-btn");
     const badge = document.getElementById("player-turn-badge");
     const winner = GameState.isGameOver();
+    updateActionIndicator();
     const altBtn = document.getElementById("center-btn-alt");
     endBtn.style.display = "none";
     endBtn.onclick = null;
     altBtn.style.display = "none";
     altBtn.onclick = null;
     if (winner) {
-      btn.textContent = winner === "player" ? "You Win!" : "You Loose!";
+      btn.textContent = winner === "player" ? "You Win!" : "You Lose!";
       btn.className = "center-btn " + (winner === "player" ? "btn-win" : "btn-lose");
       btn.onclick = () => winner === "player" ? showWin() : showLose();
       return;
@@ -5226,23 +5279,16 @@
         btn.textContent = "You Win!  \u25B6";
         btn.className = "center-btn btn-win";
       } else {
-        btn.textContent = "You Loose!  \u25B6";
+        btn.textContent = "You Lose!  \u25B6";
         btn.className = "center-btn btn-lose";
       }
       const advance = () => {
-        if (battleResultTimer) {
-          clearTimeout(battleResultTimer);
-          battleResultTimer = null;
-        }
         if (!GameState.pendingBattleResult) return;
         GameState.pendingBattleResult = null;
         GameState.battleRolls = null;
         renderBoard();
       };
       btn.onclick = advance;
-      if (!battleResultTimer) {
-        battleResultTimer = setTimeout(advance, BATTLE_RESULT_AUTO_MS);
-      }
       return;
     }
     if (GameState.phase === "fillBattle") {
@@ -5286,17 +5332,28 @@
     if (GameState.actionUsed && !GameState.player.battle) {
       btn.textContent = "Put a card into Battle";
       btn.className = "center-btn btn-waiting";
-      btn.onclick = null;
+      btn.onclick = () => {
+        shakeButton(btn);
+        showToast("BATTLE \u30AB\u30FC\u30C9\u3092 WALL \u304B\u3089\u9078\u3093\u3067\u304F\u3060\u3055\u3044");
+      };
       return;
     }
     const canBattle = !!GameState.player.battle && !!GameState.cpu.battle && !GameState.actionUsed;
     btn.textContent = "GO TO BATTLE";
     btn.className = canBattle ? "center-btn btn-battle" : "center-btn btn-waiting";
-    btn.onclick = canBattle ? () => {
-      resolveBattle();
-      GameState.actionUsed = true;
-      renderBoard();
-    } : null;
+    if (canBattle) {
+      btn.onclick = () => {
+        resolveBattle();
+        GameState.actionUsed = true;
+        renderBoard();
+      };
+    } else {
+      const reason = GameState.actionUsed ? actionUsedReason() : !GameState.player.battle ? "BATTLE \u30AB\u30FC\u30C9\u304C\u3042\u308A\u307E\u305B\u3093\u3002WALL \u304B\u3089\u9078\u3093\u3067\u304F\u3060\u3055\u3044" : "\u76F8\u624B\u306E BATTLE \u30AB\u30FC\u30C9\u304C\u3042\u308A\u307E\u305B\u3093";
+      btn.onclick = () => {
+        shakeButton(btn);
+        showToast(reason);
+      };
+    }
     endBtn.style.display = "";
     endBtn.onclick = endPlayerTurn;
   }
@@ -5487,6 +5544,7 @@
         if (src.source === "hand") {
           if (!canAct()) {
             clearSelection();
+            showToast(actionUsedReason());
             return;
           }
           clearSelection();
@@ -5496,6 +5554,7 @@
         if (src.source === "battle") {
           if (!canAct()) {
             clearSelection();
+            showToast(actionUsedReason());
             return;
           }
           action32(i);
@@ -5505,13 +5564,21 @@
         }
         clearSelection();
       }
-      if (!card) return;
+      if (!card) {
+        if (GameState.turn === "player" && GameState.phase === "action" && GameState.actionUsed) {
+          showToast(actionUsedReason());
+        }
+        return;
+      }
       if (card.faceUp) {
         if (!canSelectMagia()) return;
         magiaSelected.has(i) ? magiaSelected.delete(i) : magiaSelected.add(i);
         renderBoard();
       } else {
-        if (!canAct()) return;
+        if (!canAct()) {
+          showToast(actionUsedReason());
+          return;
+        }
         showFaceUpOverlay(slot, () => action31(i));
       }
     });
@@ -5540,6 +5607,7 @@
               return;
             }
           }
+          if (!canAct() && !canFillBattle()) showToast(actionUsedReason());
           clearSelection();
           return;
         }
@@ -5549,10 +5617,16 @@
       const card = GameState.player.battle;
       if (!card) return;
       if (!card.faceUp) {
-        if (!canAct()) return;
+        if (!canAct()) {
+          showToast(actionUsedReason());
+          return;
+        }
         showFaceUpOverlay(battleEl, () => action31Battle());
       } else {
-        if (!canAct()) return;
+        if (!canAct()) {
+          showToast(actionUsedReason());
+          return;
+        }
         setSelection("battle", 0);
       }
     });
@@ -5594,13 +5668,19 @@
   }
   function handleWallDrop(drag, wallIdx, slotEl) {
     if (drag.source === "hand") {
-      if (!canAct()) return;
+      if (!canAct()) {
+        showToast(actionUsedReason());
+        return;
+      }
       showFaceChoiceOverlay(drag.index, wallIdx, slotEl);
     } else if (drag.source === "wall") {
       reorderWall(drag.index, wallIdx);
       renderBoard();
     } else if (drag.source === "battle") {
-      if (!canAct()) return;
+      if (!canAct()) {
+        showToast(actionUsedReason());
+        return;
+      }
       action32(wallIdx);
       renderBoard();
     }
@@ -5827,8 +5907,8 @@ https://game.webcastleworld.com`;
     renderStack(document.getElementById("player-deck"), "DECK", p.deck.length, "deck");
     renderStack(document.getElementById("player-discard"), "DISCARD", p.discard.length, "discard");
     const affinity = getBattleAffinityPreview(p.battle, c.battle);
-    renderAffinityBadge(document.getElementById("cpu-affinity"), affinity.cpu);
-    renderAffinityBadge(document.getElementById("player-affinity"), affinity.player);
+    renderAffinityBadge(document.getElementById("cpu-affinity"), affinity.cpu, affinity.player, "CPU", "YOU");
+    renderAffinityBadge(document.getElementById("player-affinity"), affinity.player, affinity.cpu, "YOU", "CPU");
     if (selectionState) {
       const { source, index } = selectionState;
       let el = null;

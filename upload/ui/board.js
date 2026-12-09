@@ -75,8 +75,11 @@ export function getBattleAffinityPreview(playerCard, cpuCard) {
 
 /**
  * Render the battle affinity badge next to a battle slot.
+ * When both battle cards are face-up, the badge shows both sides' max
+ * values on two separate rows (own row on top, opponent row below) so the
+ * two multipliers never collide on a single line.
  */
-export function renderAffinityBadge(container, info) {
+export function renderAffinityBadge(container, info, otherInfo = null, selfLabel = '', otherLabel = '') {
   if (!container) return;
   container.innerHTML = '';
   container.className = 'battle-affinity';
@@ -116,9 +119,22 @@ export function renderAffinityBadge(container, info) {
       clash: 'CLASH',
       even:  'EVEN',
     };
-    textWrap.innerHTML =
-      `<span class="affinity-state">${labelMap[info.state]}</span>` +
-      `<span class="affinity-mult">×${info.max}</span>`;
+    const bothKnown = otherInfo
+      && typeof otherInfo.max === 'number'
+      && otherInfo.state !== 'hidden'
+      && otherInfo.state !== 'element'
+      && selfLabel && otherLabel;
+    if (bothKnown) {
+      // Two rows: own max on top, opponent max below.
+      textWrap.classList.add('affinity-text-dual');
+      textWrap.innerHTML =
+        `<span class="affinity-row affinity-row-self"><span class="affinity-who">${selfLabel}</span><span class="affinity-state">${labelMap[info.state]}</span><span class="affinity-mult">×${info.max}</span></span>` +
+        `<span class="affinity-row affinity-row-other"><span class="affinity-who">${otherLabel}</span><span class="affinity-state">${labelMap[otherInfo.state]}</span><span class="affinity-mult">×${otherInfo.max}</span></span>`;
+    } else {
+      textWrap.innerHTML =
+        `<span class="affinity-state">${labelMap[info.state]}</span>` +
+        `<span class="affinity-mult">×${info.max}</span>`;
+    }
   }
 
   container.appendChild(textWrap);

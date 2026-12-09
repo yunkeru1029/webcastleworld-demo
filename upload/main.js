@@ -71,11 +71,10 @@ function setSelection(source, index) {
 let magiaSelected   = new Set(); // wall slot indices selected for MAGIA combo
 let magiaTargetMode = null;      // { def: MAGIA_DEF } | null
 
-// ── Battle result auto-advance timer ──────────────────────────────
-// Player-initiated battles show You Win/Loose/Draw; auto-advance after ~2s
-// (user can still click the button to skip the wait).
-let battleResultTimer = null;
-const BATTLE_RESULT_AUTO_MS = 2000;
+// ── Battle result display ─────────────────────────────────────────
+// Player-initiated battles show You Win/Lose/Draw. The result stays on
+// screen until the player taps the center button (no auto-advance),
+// so the result can always be read before moving on.
 
 function canSelectMagia() {
   return GameState.turn === 'player'
@@ -295,6 +294,10 @@ function renderCastle(zone, cards, visible, side = 'player') {
 function renderWall(zone, cards, visible, isPlayer = false) {
   zone.innerHTML = '';
   zone.className = `wall-zone wall-${isPlayer ? 'player' : 'cpu'}`;
+  // アクション消費済みは WALL の空きスロットを暗くする（タップ時は理由トースト）
+  if (isPlayer && GameState.turn === 'player' && GameState.phase === 'action' && GameState.actionUsed) {
+    zone.classList.add('wall-action-used');
+  }
   const lbl = document.createElement('div');
   lbl.className = 'zone-label wall-label';
   lbl.textContent = 'WALL';
@@ -399,12 +402,69 @@ function renderStack(zone, label, count, kind = 'deck') {
   renderStackPile(zone, label, count, kind);
 }
 
+// ── Toast (short reason messages) ─────────────────────────────────
+// Small transient message near the bottom of the screen. Used instead of
+// silent no-ops so the player always learns *why* an action was refused.
+let toastTimer = null;
+function showToast(msg) {
+  let toast = document.getElementById('toast');
+  if (!toast) {
+    toast = document.createElement('div');
+    toast.id = 'toast';
+    toast.className = 'toast';
+    toast.setAttribute('role', 'status');
+    toast.setAttribute('aria-live', 'polite');
+    document.body.appendChild(toast);
+  }
+  toast.textContent = msg;
+  toast.classList.add('show');
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove('show'), 2600);
+}
+
+// Brief shake feedback for a button that cannot be used right now.
+function shakeButton(btn) {
+  if (!btn) return;
+  btn.classList.remove('btn-shake');
+  void btn.offsetWidth; // restart the animation
+  btn.classList.add('btn-shake');
+  setTimeout(() => btn.classList.remove('btn-shake'), 400);
+}
+
+// Shared reason text when the turn's single action is already spent.
+function actionUsedReason() {
+  return 'このターンはアクション済みです';
+}
+
+// ── Action indicator ──────────────────────────────────────────────
+// Shows how many of the one-per-turn actions (3-1..3-4) the player has left.
+function updateActionIndicator() {
+  const el = document.getElementById('action-indicator');
+  if (!el) return;
+  const show = GameState.turn === 'player'
+    && GameState.phase === 'action'
+    && !GameState.pendingBattleResult;
+  if (!show) { el.style.display = 'none'; return; }
+  el.style.display = '';
+  if (GameState.actionUsed) {
+    el.textContent = 'アクション：使用済み';
+    el.classList.add('is-used');
+    el.classList.remove('is-ready');
+  } else {
+    el.textContent = 'アクション：残り 1 回';
+    el.classList.add('is-ready');
+    el.classList.remove('is-used');
+  }
+}
+
 // ── Center button ─────────────────────────────────────────────────
 function updateCenterBtn() {
   const btn    = document.getElementById('center-btn');
   const endBtn = document.getElementById('turn-end-btn');
   const badge  = document.getElementById('player-turn-badge');
   const winner = GameState.isGameOver();
+
+  updateActionIndicator();
 
   // デフォルト: TURN END・altボタンを非表示
   const altBtn = document.getElementById('center-btn-alt');
@@ -415,7 +475,7 @@ function updateCenterBtn() {
 
   // 1. ゲームオーバー
   if (winner) {
-    btn.textContent = winner === 'player' ? 'You Win!' : 'You Loose!';
+    btn.textContent = winner === 'player' ? 'You Win!' : 'You Lose!';
     btn.className = 'center-btn ' + (winner === 'player' ? 'btn-win' : 'btn-lose');
     btn.onclick = () => winner === 'player' ? showWin() : showLose();
     return;
@@ -435,7 +495,7 @@ function updateCenterBtn() {
   const cpuBadge = document.getElementById('cpu-turn-badge');
   if (cpuBadge) cpuBadge.style.display = 'none';
 
-  // 3. バトル結果表示中（クリック or 約2秒後 自動で次へ）
+  // 3. バトル結果表示中（タップするまで表示）
   if (GameState.pendingBattleResult) {
     const r = GameState.pendingBattleResult;
     if (r === 'draw') {
@@ -445,22 +505,17 @@ function updateCenterBtn() {
       btn.textContent = 'You Win!  ▶';
       btn.className = 'center-btn btn-win';
     } else {
-      btn.textContent = 'You Loose!  ▶';
+      btn.textContent = 'You Lose!  ▶';
       btn.className = 'center-btn btn-lose';
     }
+    // No auto-advance: the result stays until the player taps the button.
     const advance = () => {
-      if (battleResultTimer) { clearTimeout(battleResultTimer); battleResultTimer = null; }
       if (!GameState.pendingBattleResult) return; // already cleared elsewhere
       GameState.pendingBattleResult = null;
       GameState.battleRolls = null;
       renderBoard();
     };
     btn.onclick = advance;
-    // Arm auto-advance once per result display (re-renders during the same
-    // state must not re-arm the timer).
-    if (!battleResultTimer) {
-      battleResultTimer = setTimeout(advance, BATTLE_RESULT_AUTO_MS);
-    }
     return;
   }
 
@@ -516,7 +571,10 @@ function updateCenterBtn() {
   if (GameState.actionUsed && !GameState.player.battle) {
     btn.textContent = 'Put a card into Battle';
     btn.className = 'center-btn btn-waiting';
-    btn.onclick = null;
+    btn.onclick = () => {
+      shakeButton(btn);
+      showToast('BATTLE カードを WALL から選んでください');
+    };
     return;
   }
 
@@ -524,11 +582,24 @@ function updateCenterBtn() {
   const canBattle = !!GameState.player.battle && !!GameState.cpu.battle && !GameState.actionUsed;
   btn.textContent = 'GO TO BATTLE';
   btn.className = canBattle ? 'center-btn btn-battle' : 'center-btn btn-waiting';
-  btn.onclick = canBattle ? () => {
-    resolveBattle();
-    GameState.actionUsed = true;
-    renderBoard();
-  } : null;
+  if (canBattle) {
+    btn.onclick = () => {
+      resolveBattle();
+      GameState.actionUsed = true;
+      renderBoard();
+    };
+  } else {
+    // Disabled, but still tappable: explain *why* instead of staying silent.
+    const reason = GameState.actionUsed
+      ? actionUsedReason()
+      : !GameState.player.battle
+        ? 'BATTLE カードがありません。WALL から選んでください'
+        : '相手の BATTLE カードがありません';
+    btn.onclick = () => {
+      shakeButton(btn);
+      showToast(reason);
+    };
+  }
 
   // TURN END を常に表示（プレイヤーターン通常状態）
   endBtn.style.display = '';
@@ -756,13 +827,13 @@ function initPlayerInteractions() {
       // Same wall slot → deselect
       if (src.source === 'wall' && src.index === i) { clearSelection(); return; }
       if (src.source === 'hand') {
-        if (!canAct()) { clearSelection(); return; }
+        if (!canAct()) { clearSelection(); showToast(actionUsedReason()); return; }
         clearSelection();
         showFaceChoiceOverlay(src.index, i, slot); // 3-3
         return;
       }
       if (src.source === 'battle') {
-        if (!canAct()) { clearSelection(); return; }
+        if (!canAct()) { clearSelection(); showToast(actionUsedReason()); return; }
         action32(i); // 3-2 (battle ↔ wall)
         clearSelection();
         renderBoard();
@@ -774,13 +845,20 @@ function initPlayerInteractions() {
       clearSelection();
     }
 
-    if (!card) return;
+    if (!card) {
+      // Empty slot: nothing to flip, but explain the dimmed state when the
+      // action for this turn is already spent.
+      if (GameState.turn === 'player' && GameState.phase === 'action' && GameState.actionUsed) {
+        showToast(actionUsedReason());
+      }
+      return;
+    }
     if (card.faceUp) {
       if (!canSelectMagia()) return;
       magiaSelected.has(i) ? magiaSelected.delete(i) : magiaSelected.add(i);
       renderBoard();
     } else {
-      if (!canAct()) return;
+      if (!canAct()) { showToast(actionUsedReason()); return; }
       showFaceUpOverlay(slot, () => action31(i));
     }
   });
@@ -814,6 +892,7 @@ function initPlayerInteractions() {
             return;
           }
         }
+        if (!canAct() && !canFillBattle()) showToast(actionUsedReason());
         clearSelection();
         return;
       }
@@ -826,12 +905,12 @@ function initPlayerInteractions() {
     if (!card) return;
 
     if (!card.faceUp) {
-      if (!canAct()) return;
+      if (!canAct()) { showToast(actionUsedReason()); return; }
       showFaceUpOverlay(battleEl, () => action31Battle());
     } else {
       // Face-up battle: enter move-selection so user can tap a wall slot (3-2)
       // Only meaningful when an action can still be performed.
-      if (!canAct()) return;
+      if (!canAct()) { showToast(actionUsedReason()); return; }
       setSelection('battle', 0);
     }
   });
@@ -893,7 +972,7 @@ function initPlayerInteractions() {
 
 function handleWallDrop(drag, wallIdx, slotEl) {
   if (drag.source === 'hand') {
-    if (!canAct()) return;
+    if (!canAct()) { showToast(actionUsedReason()); return; }
     // 空きスロットでも表/裏を選べる（どちらも release なし）
     showFaceChoiceOverlay(drag.index, wallIdx, slotEl);
   } else if (drag.source === 'wall') {
@@ -901,7 +980,7 @@ function handleWallDrop(drag, wallIdx, slotEl) {
     reorderWall(drag.index, wallIdx);
     renderBoard();
   } else if (drag.source === 'battle') {
-    if (!canAct()) return;
+    if (!canAct()) { showToast(actionUsedReason()); return; }
     action32(wallIdx);
     renderBoard();
   }
@@ -1160,8 +1239,8 @@ export function renderBoard() {
 
   // Battle elemental affinity indicators (only evaluates face-up cards)
   const affinity = getBattleAffinityPreview(p.battle, c.battle);
-  renderAffinityBadge(document.getElementById('cpu-affinity'),    affinity.cpu);
-  renderAffinityBadge(document.getElementById('player-affinity'), affinity.player);
+  renderAffinityBadge(document.getElementById('cpu-affinity'),    affinity.cpu,    affinity.player, 'CPU', 'YOU');
+  renderAffinityBadge(document.getElementById('player-affinity'), affinity.player, affinity.cpu,    'YOU', 'CPU');
 
   // Re-apply tap-selection highlight after DOM rebuild (Phase 7-B)
   if (selectionState) {
