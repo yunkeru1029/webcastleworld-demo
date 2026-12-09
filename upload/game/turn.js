@@ -71,6 +71,10 @@ export function completeBattleFill(wallIdx) {
 }
 
 export function endPlayerTurn() {
+  // Guard: TURN END pressed twice (e.g. double-tap) during the handover
+  // must not queue the CPU turn twice. phase is already 'cpu' after the
+  // first press, so any further call is a no-op.
+  if (GameState.phase === 'cpu') return;
   GameState.phase = 'cpu';
   _renderBoard?.();
   setTimeout(doCpuTurn, 1200);

@@ -763,8 +763,10 @@ function updateCenterBtn() {
     return;
   }
 
-  // 3. CPUターン
-  if (GameState.turn === 'cpu') {
+  // 3. CPUターン（TURN END 直後の受け渡し中 phase==='cpu' を含む。
+  // phase が 'cpu' の間はボタン類を無効化し、TURN END の連打で
+  // CPU ターンが二重に走るのを防ぐ）
+  if (GameState.turn === 'cpu' || GameState.phase === 'cpu') {
     btn.textContent = 'WAITING...';
     btn.className = 'center-btn btn-waiting';
     btn.onclick = null;
