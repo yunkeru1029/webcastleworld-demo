@@ -5201,8 +5201,8 @@
   function syncBossAmbient() {
     if (!bossAmbientWantOn) return;
     if (settings.muted || document.hidden) {
-      if (bossAmbientNodes) stopBossAmbient(300);
-      else if (bossAudioCtx && bossAudioCtx.state === "running") {
+      if (bossAmbientNodes) stopBossAmbient(150);
+      if (bossAudioCtx && bossAudioCtx.state === "running") {
         bossAudioCtx.suspend().catch(() => {
         });
       }
