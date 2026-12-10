@@ -388,8 +388,7 @@
     const playerRoll = Math.floor(Math.random() * playerMax) + 1;
     const cpuRoll = Math.floor(Math.random() * cpuMax) + 1;
     function releaseCount(loserCard) {
-      if (loserCard.element === "light" || loserCard.element === "dark") return 2;
-      return isLv2Card(loserCard) ? 2 : 1;
+      return loserCard.element === "light" || loserCard.element === "dark" ? 2 : 1;
     }
     let outcome;
     if (playerRoll > cpuRoll) {
@@ -1433,7 +1432,7 @@
       const notes = document.createElement("div");
       notes.className = "deck-notes";
       const u = SessionState.lv2Unlocked;
-      notes.innerHTML = `<div class="deck-note"><span class="deck-note-q">\u5149\u30FB\u95C7\u306E MAX 5 \u3068\u306F\uFF1F</span>\u5149\u3068\u95C7\u306F\u6700\u521D 5 \u679A\u307E\u3067\u3057\u304B\u5165\u308C\u3089\u308C\u307E\u305B\u3093\u3002\u52DD\u5229\u5831\u916C\u3067\u4E0A\u9650\u304C 1 \u305A\u3064\u4E0A\u304C\u308A\u3001\u6700\u5927 10 \u679A\u307E\u3067\u5165\u308C\u3089\u308C\u307E\u3059\u3002\uFF08\u73FE\u5728\uFF1A\u5149 MAX ${SessionState.lightMax} \uFF0F \u95C7 MAX ${SessionState.darkMax}\uFF09</div><div class="deck-note"><span class="deck-note-q">\u2605\u2605\u30AB\u30FC\u30C9\u3068\u306F\uFF1F</span>\u706B\u30FB\u6C34\u30FB\u8349\u306E\u7279\u5225\u306A\u30AB\u30FC\u30C9\u3002\u52DD\u5229\u5831\u916C\u3067 1 \u7A2E\u305A\u3064\u89E3\u653E\u3055\u308C\u307E\u3059\u3002\u30D0\u30C8\u30EB\u3067\u306F\u4E71\u6570\u306E\u4E0A\u9650\u304C 2 \u500D\u306B\u306A\u308A\u3001\u8CA0\u3051\u305F\u3068\u304D\u76F8\u624B\u306F 2 \u679A\u30EA\u30EA\u30FC\u30B9\u3057\u307E\u3059\u3002\u89E3\u653E\u6E08\u307F\uFF1A\u706B ${u.fire || 0}/1 \u30FB \u6C34 ${u.water || 0}/2 \u30FB \u8349 ${u.plant || 0}/4</div><div class="deck-note deck-note-tip">\u30AB\u30FC\u30C9\u306E\u7D75\u3092\u30BF\u30C3\u30D7\u3059\u308B\u3068\u5927\u304D\u304F\u8868\u793A\u3067\u304D\u307E\u3059\u3002</div>`;
+      notes.innerHTML = `<div class="deck-note"><span class="deck-note-q">\u5149\u30FB\u95C7\u306E MAX 5 \u3068\u306F\uFF1F</span>\u5149\u3068\u95C7\u306F\u6700\u521D 5 \u679A\u307E\u3067\u3057\u304B\u5165\u308C\u3089\u308C\u307E\u305B\u3093\u3002\u52DD\u5229\u5831\u916C\u3067\u4E0A\u9650\u304C 1 \u305A\u3064\u4E0A\u304C\u308A\u3001\u6700\u5927 10 \u679A\u307E\u3067\u5165\u308C\u3089\u308C\u307E\u3059\u3002\uFF08\u73FE\u5728\uFF1A\u5149 MAX ${SessionState.lightMax} \uFF0F \u95C7 MAX ${SessionState.darkMax}\uFF09</div><div class="deck-note"><span class="deck-note-q">\u2605\u2605\u30AB\u30FC\u30C9\u3068\u306F\uFF1F</span>\u706B\u30FB\u6C34\u30FB\u8349\u306E\u7279\u5225\u306A\u30AB\u30FC\u30C9\u3002\u52DD\u5229\u5831\u916C\u3067 1 \u7A2E\u305A\u3064\u89E3\u653E\u3055\u308C\u307E\u3059\u3002\u30D0\u30C8\u30EB\u3067\u306F\u4E71\u6570\u306E\u4E0A\u9650\u304C 2 \u500D\u306B\u306A\u308A\u307E\u3059\u3002\u8CA0\u3051\u305F\u3068\u304D\u306E\u30EA\u30EA\u30FC\u30B9\u306F 1 \u679A\u306E\u307E\u307E\u3067\u3059\u3002\u89E3\u653E\u6E08\u307F\uFF1A\u706B ${u.fire || 0}/1 \u30FB \u6C34 ${u.water || 0}/2 \u30FB \u8349 ${u.plant || 0}/4</div><div class="deck-note deck-note-tip">\u30AB\u30FC\u30C9\u306E\u7D75\u3092\u30BF\u30C3\u30D7\u3059\u308B\u3068\u5927\u304D\u304F\u8868\u793A\u3067\u304D\u307E\u3059\u3002</div>`;
       startBtnEl.insertAdjacentElement("beforebegin", notes);
     }
   }
@@ -5758,7 +5757,7 @@
     if (!pCard || !cCard) return null;
     const affinity = getBattleAffinityPreview(pCard, cCard);
     const loserCard = outcome === "player" ? cCard : outcome === "cpu" ? pCard : null;
-    const release = outcome === "draw" ? 0 : loserCard.element === "light" || loserCard.element === "dark" || isLv2Card(loserCard) ? 2 : 1;
+    const release = outcome === "draw" ? 0 : loserCard.element === "light" || loserCard.element === "dark" ? 2 : 1;
     return {
       pElem: pCard.element,
       cElem: cCard.element,

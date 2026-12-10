@@ -3,13 +3,16 @@
 //   - lv2 exists only for fire/water/plant.
 //   - lv2 doubles the random-roll upper limit
 //     (e.g. fire lv2 vs plant lv1 = 400 vs 100; fire lv2 vs fire lv2 = 200 vs 200).
-//   - When a lv2 card loses, the winner releases 2 (not 1).
+//   - When a lv2 card loses, the winner releases 1, same as lv1
+//     (user correction 2026-12-10: lv2 doubles ONLY the roll max;
+//     the rulebook's earlier "lv2 loser releases 2" was wrong and is fixed).
 // Cards carry no level field; lv2 is identified by the image filename
 // ('cards/fire-lv2-01.png'), exactly as the game builds them in state.js.
 // Run from the repo root: node tests/lv2-check.mjs
-// NOTE (2026-12-10): known rulebook-vs-code gap — battle.js has no lv2
-// handling at all, so this check currently FAILs. Batch 4 decision pending:
-// implement lv2 in battle code, or change the rulebook to match the code.
+// NOTE (2026-12-10): implemented per the rulebook, then corrected the same
+// day — the rulebook's "lv2 loser releases 2" was wrong; the user confirmed
+// lv2 doubles ONLY the roll max and a lv2 loser releases 1, same as lv1.
+// This test asserts the corrected rule.
 import { GameState } from '../upload/game/state.js';
 import { resolveBattle } from '../upload/game/battle.js';
 import { getBattleMaxes } from '../upload/game/battle.js';
@@ -96,7 +99,7 @@ function setBattle(pCard, cCard, pCastleN = 6, cCastleN = 6) {
 
 // (2) Release when a lv2 card loses: player lv2 fire vs cpu lv1 water
 // (water beats fire, so the player loses most of the time).
-// Rulebook: winner releases 2. Current code: 1.
+// Corrected rule (user 2026-12-10): winner releases 1, same as lv1.
 {
   let losses = 0, releasedTwo = 0, releasedOne = 0;
   for (let i = 0; i < 3000 && losses < 200; i++) {
@@ -107,8 +110,8 @@ function setBattle(pCard, cCard, pCastleN = 6, cCastleN = 6) {
     if (GameState.cpu.castle.length === 4) releasedTwo++;
     else if (GameState.cpu.castle.length === 5) releasedOne++;
   }
-  console.log(`(2) lv2 loser: ${losses} losses, release 2: ${releasedTwo} times, release 1: ${releasedOne} times (rulebook: 2)`);
-  check('(2) lv2 loser makes the winner release 2', releasedTwo === losses && losses > 0, `${releasedTwo}/${losses} released 2`);
+  console.log(`(2) lv2 loser: ${losses} losses, release 2: ${releasedTwo} times, release 1: ${releasedOne} times (corrected rule: 1)`);
+  check('(2) lv2 loser makes the winner release 1, same as lv1', releasedOne === losses && losses > 0, `${releasedOne}/${losses} released 1`);
 }
 
 // (2b) Control: lv1 loser releases 1.

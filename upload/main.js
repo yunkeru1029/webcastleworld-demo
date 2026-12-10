@@ -3,7 +3,7 @@ import { SessionState } from './game/session.js';
 import { renderDeckBuilder } from './game/deck.js';
 import { startPlayerTurn, endPlayerTurn, completeBattleFill, setRenderCallback } from './game/turn.js';
 import { canAct, action31, action31Battle, action32, action33, reorderHand, reorderWall } from './game/actions.js';
-import { resolveBattle, isLv2Card } from './game/battle.js';
+import { resolveBattle } from './game/battle.js';
 import { checkMagia, checkMagiaOptions, canAffordMagia, isMagiaBlocked, executeMagia } from './game/magia.js';
 import { BattleLog } from './game/log.js';
 import { setCpuDifficulty, getCpuDifficulty, CPU_DIFFICULTIES } from './game/cpu.js';
@@ -610,9 +610,9 @@ function buildBattleDetailFromState() {
   const affinity = getBattleAffinityPreview(pCard, cCard);
   const loserCard = outcome === 'player' ? cCard : outcome === 'cpu' ? pCard : null;
   // Must match the actual release in resolveBattle (game/battle.js):
-  // light/dark losers release 2, and lv2 fire/water/plant losers release 2 too.
+  // light/dark losers release 2; lv2 losers release 1, same as lv1.
   const release = outcome === 'draw' ? 0
-    : (loserCard.element === 'light' || loserCard.element === 'dark' || isLv2Card(loserCard)) ? 2 : 1;
+    : (loserCard.element === 'light' || loserCard.element === 'dark') ? 2 : 1;
   return {
     pElem: pCard.element, cElem: cCard.element,
     pMax: affinity.player?.max ?? 100, cMax: affinity.cpu?.max ?? 100,

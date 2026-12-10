@@ -56,9 +56,9 @@ export function resolveBattle() {
   const cpuRoll    = Math.floor(Math.random() * cpuMax) + 1;
 
   function releaseCount(loserCard) {
-    // Light/dark losers release 2; lv2 fire/water/plant losers release 2 too.
-    if (loserCard.element === 'light' || loserCard.element === 'dark') return 2;
-    return isLv2Card(loserCard) ? 2 : 1;
+    // Light/dark losers release 2; lv2 fire/water/plant losers release 1,
+    // same as lv1 (user correction 2026-12-10: lv2 doubles only the roll max).
+    return (loserCard.element === 'light' || loserCard.element === 'dark') ? 2 : 1;
   }
 
   let outcome;

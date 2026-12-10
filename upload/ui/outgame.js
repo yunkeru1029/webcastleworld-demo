@@ -248,7 +248,7 @@ export function enhanceDeckBuilder() {
       `（現在：光 MAX ${SessionState.lightMax} ／ 闇 MAX ${SessionState.darkMax}）</div>` +
       '<div class="deck-note"><span class="deck-note-q">★★カードとは？</span>' +
       '火・水・草の特別なカード。勝利報酬で 1 種ずつ解放されます。' +
-      'バトルでは乱数の上限が 2 倍になり、負けたとき相手は 2 枚リリースします。' +
+      'バトルでは乱数の上限が 2 倍になります。負けたときのリリースは 1 枚のままです。' +
       `解放済み：火 ${u.fire || 0}/1 ・ 水 ${u.water || 0}/2 ・ 草 ${u.plant || 0}/4</div>` +
       '<div class="deck-note deck-note-tip">カードの絵をタップすると大きく表示できます。</div>';
     startBtnEl.insertAdjacentElement('beforebegin', notes);
