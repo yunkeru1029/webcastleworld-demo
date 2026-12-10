@@ -351,8 +351,10 @@ function handleMagiaCast(payload) {
 
   // Player gets full 1100ms showcase (inside 1200ms endPlayerTurn delay);
   // CPU gets snappy 760ms showcase (fits cleanly before 800ms CPU battle step).
+  // Big Bang runs longer than the other MAGIAs (player 1320ms / CPU 900ms)
+  // for its grander banner and second shockwave.
   const T = (ms) => Math.round(ms * (isCpu ? 0.68 : 1.0));
-  const totalLife = isCpu ? 770 : (def.id === 'five_card' ? 1140 : 1060);
+  const totalLife = def.id === 'five_card' ? (isCpu ? 900 : 1320) : (isCpu ? 770 : 1060);
 
   const m = { timers: [], nodes: [], restoreFns: [] };
   activeMagia = m;
@@ -419,19 +421,28 @@ function handleMagiaCast(payload) {
 
   r.trackNode(banner, r.bannerHost, m.nodes);
 
-  const bannerDur = isCpu ? 700 : 960;
+  // Big Bang gets a longer, grander banner with a scale pop;
+  // other MAGIAs keep the standard cut-in.
+  const isBigBang = def.id === 'five_card';
+  const bannerDur = isBigBang ? (isCpu ? 900 : 1320) : (isCpu ? 700 : 960);
   if (banner.animate && !r.prefersReducedMotion()) {
     const enterX = isCpu ? '24%' : '-24%';
     const exitX = isCpu ? '-16%' : '16%';
-    banner.animate(
-      [
-        { transform: `translate3d(${enterX}, -50%, 0) scaleY(0.35)`, opacity: 0 },
-        { transform: 'translate3d(0%, -50%, 0) scaleY(1.04)', opacity: 1, offset: 0.16 },
-        { transform: 'translate3d(0%, -50%, 0) scaleY(1)', opacity: 1, offset: 0.78 },
-        { transform: `translate3d(${exitX}, -50%, 0) scaleY(0.85)`, opacity: 0 },
-      ],
-      { duration: bannerDur, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' }
-    );
+    const keyframes = isBigBang
+      ? [
+          { transform: `translate3d(${enterX}, -50%, 0) scale(0.6, 0.35)`, opacity: 0 },
+          { transform: 'translate3d(0%, -50%, 0) scale(1.14, 1.12)', opacity: 1, offset: 0.2 },
+          { transform: 'translate3d(0%, -50%, 0) scale(1, 1)', opacity: 1, offset: 0.32 },
+          { transform: 'translate3d(0%, -50%, 0) scale(1, 1)', opacity: 1, offset: 0.8 },
+          { transform: `translate3d(${exitX}, -50%, 0) scale(0.94, 0.85)`, opacity: 0 },
+        ]
+      : [
+          { transform: `translate3d(${enterX}, -50%, 0) scaleY(0.35)`, opacity: 0 },
+          { transform: 'translate3d(0%, -50%, 0) scaleY(1.04)', opacity: 1, offset: 0.16 },
+          { transform: 'translate3d(0%, -50%, 0) scaleY(1)', opacity: 1, offset: 0.78 },
+          { transform: `translate3d(${exitX}, -50%, 0) scaleY(0.85)`, opacity: 0 },
+        ];
+    banner.animate(keyframes, { duration: bannerDur, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' });
   }
 
   // ── D. Common Frame: Source Wall Resonance & Hand Cost Mana Absorption ──
@@ -1009,14 +1020,16 @@ function playFiveCardEffect(r, m, payload, eff, br, elem, cx, cy, T, isCpu) {
     r.triggerBoardShake(true);
 
     if (flash.animate && !r.prefersReducedMotion()) {
+      // Double-pulse white-gold flash (second peak rides the second shockwave).
       flash.animate(
         [
           { opacity: 0 },
-          { opacity: 0.88, offset: 0.16 },
-          { opacity: 0.35, offset: 0.45 },
+          { opacity: 0.88, offset: 0.14 },
+          { opacity: 0.3, offset: 0.4 },
+          { opacity: 0.72, offset: 0.58 },
           { opacity: 0 },
         ],
-        { duration: T(520), easing: 'ease-out', fill: 'forwards' }
+        { duration: T(760), easing: 'ease-out', fill: 'forwards' }
       );
     }
 
@@ -1029,6 +1042,25 @@ function playFiveCardEffect(r, m, payload, eff, br, elem, cx, cy, T, isCpu) {
     r.engine.spawnBurst(cx, cy, elem, 32, 1.35);
     r.engine.spawnPillar(cx, cy, 96, br.height, 'light', 0.52);
   }, T(230), m.timers);
+
+  // Second shockwave (Big Bang only): delayed gold rings + particle rain + BIG BANG tag.
+  r.schedule(() => {
+    if (activeMagia !== m) return;
+    if (r.prefersReducedMotion()) return;
+    const maxR2 = Math.max(br.width, br.height) * 0.72;
+    r.engine.spawnRing(cx, cy, 20, maxR2, 'gold', 7, 0.7);
+    r.engine.spawnRing(cx, cy, 30, maxR2 * 0.8, 'light', 5, 0.6);
+    r.engine.spawnBurst(cx, cy, 'gold', 44, 1.5);
+    r.engine.spawnFlash(cx, cy, Math.min(br.width, br.height) * 0.3, 'gold', 0.32);
+    r.triggerBoardShake(false);
+    r.spawnFloatTag(cx, cy - 56, 'BIG BANG!', '');
+    for (let i = 0; i < 5; i++) {
+      r.schedule(() => {
+        if (activeMagia !== m) return;
+        r.engine.spawnBurst(r.rand(br.width * 0.12, br.width * 0.88), r.rand(br.height * 0.1, br.height * 0.42), 'gold', 9, 0.9);
+      }, i * 90, m.timers);
+    }
+  }, T(520), m.timers);
 
   // Triple radiant orb release from caster's CASTLE → HAND
   r.schedule(() => {

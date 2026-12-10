@@ -3046,6 +3046,68 @@
     };
     return controller;
   }
+  function playVictoryBurst() {
+    const r = sharedRuntime;
+    if (!r) return;
+    const br = r.boardMetrics();
+    if (!br) return;
+    const cx = br.width * 0.5;
+    const cy = br.height * 0.5;
+    const reduced = r.prefersReducedMotion();
+    const flash = document.createElement("div");
+    flash.className = "vfx-victory-flash";
+    r.trackNode(flash, r.bannerHost);
+    const banner = document.createElement("div");
+    banner.className = "vfx-victory-banner";
+    banner.innerHTML = '<div class="vfx-victory-kicker">\u2726 CASTLE CLEARED \u2726</div><div class="vfx-victory-title">VICTORY</div><div class="vfx-victory-sub">\u57CE\u3092\u3059\u3079\u3066\u89E3\u653E\uFF01</div>';
+    r.trackNode(banner, r.bannerHost);
+    if (!reduced) {
+      if (flash.animate) {
+        flash.animate(
+          [
+            { opacity: 0 },
+            { opacity: 0.85, offset: 0.12 },
+            { opacity: 0.25, offset: 0.38 },
+            { opacity: 0.6, offset: 0.55 },
+            { opacity: 0 }
+          ],
+          { duration: 900, easing: "ease-out", fill: "forwards" }
+        );
+      }
+      if (banner.animate) {
+        banner.animate(
+          [
+            { transform: "translate(-50%, -50%) scale(0.55)", opacity: 0 },
+            { transform: "translate(-50%, -50%) scale(1.16)", opacity: 1, offset: 0.18 },
+            { transform: "translate(-50%, -50%) scale(1)", opacity: 1, offset: 0.3 },
+            { transform: "translate(-50%, -50%) scale(1)", opacity: 1, offset: 0.72 },
+            { transform: "translate(-50%, -50%) scale(1.05)", opacity: 0 }
+          ],
+          { duration: 1500, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" }
+        );
+      }
+      r.engine.spawnFlash(cx, cy, Math.min(br.width, br.height) * 0.4, "gold", 0.4);
+      r.engine.spawnRing(cx, cy, 16, Math.max(br.width, br.height) * 0.6, "gold", 6, 0.6);
+      r.engine.spawnRing(cx, cy, 24, Math.max(br.width, br.height) * 0.45, "light", 4.5, 0.5);
+      r.engine.spawnBurst(cx, cy, "gold", 56, 1.35);
+      r.engine.spawnBurst(cx, cy, "light", 28, 1.1);
+      for (let i = 0; i < 6; i++) {
+        r.schedule(() => {
+          r.engine.spawnBurst(r.rand(br.width * 0.1, br.width * 0.9), r.rand(br.height * 0.12, br.height * 0.5), "gold", 10, 0.9);
+        }, 120 + i * 90);
+      }
+      r.triggerBoardShake(false);
+    } else if (banner.animate) {
+      banner.animate(
+        [{ opacity: 0 }, { opacity: 1, offset: 0.25 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }],
+        { duration: 1200, easing: "ease-out", fill: "forwards" }
+      );
+    }
+    r.schedule(() => {
+      r.removeNode(flash);
+      r.removeNode(banner);
+    }, 1700);
+  }
 
   // ui/magia-vfx.js
   var MAGIA_META = {
@@ -3333,7 +3395,7 @@
     const cx = br.width * 0.5;
     const cy = br.height * 0.5;
     const T = (ms) => Math.round(ms * (isCpu ? 0.68 : 1));
-    const totalLife = isCpu ? 770 : def.id === "five_card" ? 1140 : 1060;
+    const totalLife = def.id === "five_card" ? isCpu ? 900 : 1320 : isCpu ? 770 : 1060;
     const m = { timers: [], nodes: [], restoreFns: [] };
     activeMagia = m;
     const vignette = document.createElement("div");
@@ -3374,19 +3436,24 @@
     const emblemHtml = def.id === "straight" ? ALL_FIVE_ELEMENTS.map((e) => `<img src="${getElementEmblemPath(e)}" alt="" class="vfx-magia-mini-emblem">`).join("") : `<img src="${getElementEmblemPath(elem === "gold" ? "light" : elem)}" alt="" class="vfx-magia-emblem">`;
     banner.innerHTML = `<div class="vfx-magia-eyebrow">${isCpu ? "\u2726 ENEMY CASTLE MAGIA \u2726" : "\u2726 CASTLE MAGIA \u2726"}</div><div class="vfx-magia-headline"><span class="vfx-magia-emblem-row">${emblemHtml}</span><span class="vfx-magia-role">${meta.enRole}</span><span class="vfx-magia-dash">\u2014</span><span class="vfx-magia-title">${meta.enName}</span></div><div class="vfx-magia-jp">${meta.jpSub}</div>`;
     r.trackNode(banner, r.bannerHost, m.nodes);
-    const bannerDur = isCpu ? 700 : 960;
+    const isBigBang = def.id === "five_card";
+    const bannerDur = isBigBang ? isCpu ? 900 : 1320 : isCpu ? 700 : 960;
     if (banner.animate && !r.prefersReducedMotion()) {
       const enterX = isCpu ? "24%" : "-24%";
       const exitX = isCpu ? "-16%" : "16%";
-      banner.animate(
-        [
-          { transform: `translate3d(${enterX}, -50%, 0) scaleY(0.35)`, opacity: 0 },
-          { transform: "translate3d(0%, -50%, 0) scaleY(1.04)", opacity: 1, offset: 0.16 },
-          { transform: "translate3d(0%, -50%, 0) scaleY(1)", opacity: 1, offset: 0.78 },
-          { transform: `translate3d(${exitX}, -50%, 0) scaleY(0.85)`, opacity: 0 }
-        ],
-        { duration: bannerDur, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" }
-      );
+      const keyframes = isBigBang ? [
+        { transform: `translate3d(${enterX}, -50%, 0) scale(0.6, 0.35)`, opacity: 0 },
+        { transform: "translate3d(0%, -50%, 0) scale(1.14, 1.12)", opacity: 1, offset: 0.2 },
+        { transform: "translate3d(0%, -50%, 0) scale(1, 1)", opacity: 1, offset: 0.32 },
+        { transform: "translate3d(0%, -50%, 0) scale(1, 1)", opacity: 1, offset: 0.8 },
+        { transform: `translate3d(${exitX}, -50%, 0) scale(0.94, 0.85)`, opacity: 0 }
+      ] : [
+        { transform: `translate3d(${enterX}, -50%, 0) scaleY(0.35)`, opacity: 0 },
+        { transform: "translate3d(0%, -50%, 0) scaleY(1.04)", opacity: 1, offset: 0.16 },
+        { transform: "translate3d(0%, -50%, 0) scaleY(1)", opacity: 1, offset: 0.78 },
+        { transform: `translate3d(${exitX}, -50%, 0) scaleY(0.85)`, opacity: 0 }
+      ];
+      banner.animate(keyframes, { duration: bannerDur, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" });
     }
     const selLocs = (payload.selectedRects || []).map((rc) => r.toLocal(rc)).filter(Boolean);
     for (let i = 0; i < selLocs.length; i++) {
@@ -3881,11 +3948,12 @@
         flash.animate(
           [
             { opacity: 0 },
-            { opacity: 0.88, offset: 0.16 },
-            { opacity: 0.35, offset: 0.45 },
+            { opacity: 0.88, offset: 0.14 },
+            { opacity: 0.3, offset: 0.4 },
+            { opacity: 0.72, offset: 0.58 },
             { opacity: 0 }
           ],
-          { duration: T(520), easing: "ease-out", fill: "forwards" }
+          { duration: T(760), easing: "ease-out", fill: "forwards" }
         );
       }
       const maxR = Math.max(br.width, br.height) * 0.62;
@@ -3897,6 +3965,23 @@
       r.engine.spawnBurst(cx, cy, elem, 32, 1.35);
       r.engine.spawnPillar(cx, cy, 96, br.height, "light", 0.52);
     }, T(230), m.timers);
+    r.schedule(() => {
+      if (activeMagia !== m) return;
+      if (r.prefersReducedMotion()) return;
+      const maxR2 = Math.max(br.width, br.height) * 0.72;
+      r.engine.spawnRing(cx, cy, 20, maxR2, "gold", 7, 0.7);
+      r.engine.spawnRing(cx, cy, 30, maxR2 * 0.8, "light", 5, 0.6);
+      r.engine.spawnBurst(cx, cy, "gold", 44, 1.5);
+      r.engine.spawnFlash(cx, cy, Math.min(br.width, br.height) * 0.3, "gold", 0.32);
+      r.triggerBoardShake(false);
+      r.spawnFloatTag(cx, cy - 56, "BIG BANG!", "");
+      for (let i = 0; i < 5; i++) {
+        r.schedule(() => {
+          if (activeMagia !== m) return;
+          r.engine.spawnBurst(r.rand(br.width * 0.12, br.width * 0.88), r.rand(br.height * 0.1, br.height * 0.42), "gold", 9, 0.9);
+        }, i * 90, m.timers);
+      }
+    }, T(520), m.timers);
     r.schedule(() => {
       if (activeMagia !== m) return;
       if (!rel) return;
@@ -5390,6 +5475,7 @@
   var magiaTargetMode = null;
   var magiaCostMode = null;
   var magiaCostSelected = /* @__PURE__ */ new Set();
+  var victoryBurstShown = false;
   function canSelectMagia() {
     return GameState.turn === "player" && GameState.phase === "action" && GameState.magiaUsedThisTurn === null && magiaTargetMode === null && magiaCostMode === null;
   }
@@ -5537,6 +5623,7 @@
     setCpuDifficulty(cpuDifficultyId2);
     lastGuideKey = "";
     guideSetupShown = false;
+    victoryBurstShown = false;
     BattleLog.clear();
     BattleLog.add(`\u5BFE\u6226\u958B\u59CB\uFF01 CPU\u306F\u300C${getCpuDifficulty().label}\u300D`, "info");
     showScreen("screen-game");
@@ -5844,7 +5931,7 @@
       const idx = Array.from({ length: size }, (_, i) => i);
       while (true) {
         const def = checkMagia(idx.map((i) => faceUp[i]));
-        if (def && canAffordMagia(def)) return def;
+        if (def && canAffordMagia(def) && !isMagiaBlocked(def)) return def;
         let k = size - 1;
         while (k >= 0 && idx[k] === n - size + k) k--;
         if (k < 0) break;
@@ -5905,6 +5992,10 @@
     altBtn.style.display = "none";
     altBtn.onclick = null;
     if (winner) {
+      if (winner === "player" && !victoryBurstShown) {
+        victoryBurstShown = true;
+        playVictoryBurst();
+      }
       btn.textContent = winner === "player" ? "You Win!" : "You Lose!";
       btn.className = "center-btn " + (winner === "player" ? "btn-win" : "btn-lose");
       btn.onclick = () => winner === "player" ? showWin() : showLose();

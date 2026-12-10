@@ -1548,3 +1548,75 @@ export function initVfxEngine(boardEl) {
 
   return controller;
 }
+
+// ── Victory Burst ──────────────────────────────────────────────────────────
+// Fired once when the player wins (game over first appears). Visual only:
+// gold flash + big VICTORY banner + canvas gold burst + light board shake.
+// Never blocks input or the result-screen transition; nodes self-remove.
+// Respects prefers-reduced-motion (gentle banner fade only).
+export function playVictoryBurst() {
+  const r = sharedRuntime;
+  if (!r) return;
+  const br = r.boardMetrics();
+  if (!br) return;
+  const cx = br.width * 0.5;
+  const cy = br.height * 0.5;
+  const reduced = r.prefersReducedMotion();
+
+  const flash = document.createElement('div');
+  flash.className = 'vfx-victory-flash';
+  r.trackNode(flash, r.bannerHost);
+
+  const banner = document.createElement('div');
+  banner.className = 'vfx-victory-banner';
+  banner.innerHTML =
+    '<div class="vfx-victory-kicker">✦ CASTLE CLEARED ✦</div>' +
+    '<div class="vfx-victory-title">VICTORY</div>' +
+    '<div class="vfx-victory-sub">城をすべて解放！</div>';
+  r.trackNode(banner, r.bannerHost);
+
+  if (!reduced) {
+    if (flash.animate) {
+      flash.animate(
+        [
+          { opacity: 0 },
+          { opacity: 0.85, offset: 0.12 },
+          { opacity: 0.25, offset: 0.38 },
+          { opacity: 0.6, offset: 0.55 },
+          { opacity: 0 },
+        ],
+        { duration: 900, easing: 'ease-out', fill: 'forwards' }
+      );
+    }
+    if (banner.animate) {
+      banner.animate(
+        [
+          { transform: 'translate(-50%, -50%) scale(0.55)', opacity: 0 },
+          { transform: 'translate(-50%, -50%) scale(1.16)', opacity: 1, offset: 0.18 },
+          { transform: 'translate(-50%, -50%) scale(1)', opacity: 1, offset: 0.3 },
+          { transform: 'translate(-50%, -50%) scale(1)', opacity: 1, offset: 0.72 },
+          { transform: 'translate(-50%, -50%) scale(1.05)', opacity: 0 },
+        ],
+        { duration: 1500, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' }
+      );
+    }
+    r.engine.spawnFlash(cx, cy, Math.min(br.width, br.height) * 0.4, 'gold', 0.4);
+    r.engine.spawnRing(cx, cy, 16, Math.max(br.width, br.height) * 0.6, 'gold', 6, 0.6);
+    r.engine.spawnRing(cx, cy, 24, Math.max(br.width, br.height) * 0.45, 'light', 4.5, 0.5);
+    r.engine.spawnBurst(cx, cy, 'gold', 56, 1.35);
+    r.engine.spawnBurst(cx, cy, 'light', 28, 1.1);
+    for (let i = 0; i < 6; i++) {
+      r.schedule(() => {
+        r.engine.spawnBurst(r.rand(br.width * 0.1, br.width * 0.9), r.rand(br.height * 0.12, br.height * 0.5), 'gold', 10, 0.9);
+      }, 120 + i * 90);
+    }
+    r.triggerBoardShake(false);
+  } else if (banner.animate) {
+    banner.animate(
+      [{ opacity: 0 }, { opacity: 1, offset: 0.25 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }],
+      { duration: 1200, easing: 'ease-out', fill: 'forwards' }
+    );
+  }
+
+  r.schedule(() => { r.removeNode(flash); r.removeNode(banner); }, 1700);
+}

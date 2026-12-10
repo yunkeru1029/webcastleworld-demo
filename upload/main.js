@@ -15,7 +15,7 @@ import {
   renderStackPile,
   initCardHoverTilt,
 } from './ui/board.js';
-import { initVfxEngine } from './ui/vfx.js';
+import { initVfxEngine, playVictoryBurst } from './ui/vfx.js';
 import { initMagiaVfx, updateMagiaSelectionUI } from './ui/magia-vfx.js';
 import {
   resetBoardTracker,
@@ -140,6 +140,11 @@ let magiaTargetMode = null;      // { def: MAGIA_DEF } | null
 // which hand cards to discard as the cost before the effect fires.
 let magiaCostMode = null;        // { def: MAGIA_DEF, target: object|null } | null
 let magiaCostSelected = new Set(); // hand indices chosen as the cost
+
+// ── Victory burst state ───────────────────────────────────────────
+// Fired once when the player's win first appears (updateCenterBtn).
+// Reset on every new game in startGame().
+let victoryBurstShown = false;
 
 // ── Battle result display ─────────────────────────────────────────
 // Player-initiated battles show You Win/Lose/Draw. The result stays on
@@ -350,6 +355,8 @@ function startGame() {
   // Fresh guide state for the new game (Batch 2, item 5).
   lastGuideKey = '';
   guideSetupShown = false;
+  // Fresh victory-burst state for the new game.
+  victoryBurstShown = false;
   // Fresh battle log for the new game (Batch 3, item 17).
   BattleLog.clear();
   BattleLog.add(`対戦開始！ CPUは「${getCpuDifficulty().label}」`, 'info');
@@ -702,7 +709,7 @@ function anyMagiaAvailable() {
     const idx = Array.from({ length: size }, (_, i) => i);
     while (true) {
       const def = checkMagia(idx.map(i => faceUp[i]));
-      if (def && canAffordMagia(def)) return def;
+      if (def && canAffordMagia(def) && !isMagiaBlocked(def)) return def;
       let k = size - 1;
       while (k >= 0 && idx[k] === n - size + k) k--;
       if (k < 0) break;
@@ -771,6 +778,12 @@ function updateCenterBtn() {
 
   // 1. ゲームオーバー
   if (winner) {
+    // Victory burst: once per game, player win only (never on defeat).
+    // Visual only — does not block input or the result-screen transition.
+    if (winner === 'player' && !victoryBurstShown) {
+      victoryBurstShown = true;
+      playVictoryBurst();
+    }
     btn.textContent = winner === 'player' ? 'You Win!' : 'You Lose!';
     btn.className = 'center-btn ' + (winner === 'player' ? 'btn-win' : 'btn-lose');
     btn.onclick = () => winner === 'player' ? showWin() : showLose();
