@@ -110,6 +110,7 @@
             <button type="button" class="difficulty-btn" data-difficulty="mercenary">傭兵</button>
             <button type="button" class="difficulty-btn" data-difficulty="knight">騎士</button>
             <button type="button" class="difficulty-btn" data-difficulty="general">将軍</button>
+            <button type="button" class="difficulty-btn difficulty-btn-beast" data-difficulty="beast" hidden>メタモルビースト</button>
           </div>
           <div class="difficulty-desc" id="difficulty-desc"></div>
         </div>
@@ -228,6 +229,9 @@
   <div id="screen-game" class="screen">
     <div class="game-board" id="game-board" data-active-turn="player">
 
+      <!-- Hidden boss stage overlay (Metamore Beast only) -->
+      <div class="boss-stage-overlay" aria-hidden="true"></div>
+
       <!-- Arcane Arena Frame & Center Magic Circle -->
       <div class="arena-frame" aria-hidden="true">
         <span class="arena-corner corner-tl"></span>
@@ -341,6 +345,7 @@
         <img src="metadeta/bear-win.png" alt="win" class="result-img" draggable="false">
       </div>
       <div class="result-msg win-msg">Congratulations! You WIN!</div>
+      <div id="beast-slayer-title" class="beast-slayer-title" hidden>BEAST SLAYER<span>メタモルビースト討伐</span></div>
       <div class="score-display">
         <div class="score-card">
           <span class="score-label">Round Score</span>

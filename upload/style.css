@@ -5704,3 +5704,108 @@ html, body {
   .battle-log-panel { width: min(300px, 80vw); }
   .battle-log-list { font-size: 11px; }
 }
+
+/* ── Hidden boss "Metamore Beast" ──────────────────────────────────── */
+/* Difficulty button: ominous dark-red, only visible after the secret unlock. */
+.difficulty-btn-beast {
+  border-color: rgba(160, 32, 64, 0.85);
+  background: linear-gradient(180deg, rgba(48, 6, 18, 0.95), rgba(20, 4, 12, 0.95));
+  color: #ffb3c2;
+  text-shadow: 0 0 10px rgba(255, 0, 64, 0.8);
+  box-shadow: 0 0 14px rgba(255, 0, 64, 0.35);
+}
+.difficulty-btn-beast.is-active {
+  background: linear-gradient(180deg, #ff2d55 0%, #8f0f2e 60%, #4a0716 100%);
+  border-color: #ff8098;
+  color: #fff;
+  box-shadow: 0 0 22px rgba(255, 45, 85, 0.75);
+  text-shadow: 0 0 12px rgba(255, 255, 255, 0.6);
+}
+
+/* Boss card aura: ominous black-purple glow over the whole card. */
+.card-boss {
+  box-shadow:
+    0 0 18px rgba(0, 0, 0, 0.9),
+    0 0 28px rgba(128, 0, 64, 0.55),
+    inset 0 0 18px rgba(0, 0, 0, 0.75);
+}
+.card-boss img {
+  filter: saturate(0.75) brightness(0.88);
+}
+/* Red-eye aura: a SEPARATE layer from the black aura — a soft red glow
+   over the face area (upper-center of the art). Eye positions differ per
+   card, so this is a soft glow, not a precise eye mark, and never a
+   whole-card red tint. Only added on face-up cards (art visible). */
+.boss-eye-glow {
+  position: absolute;
+  left: 50%;
+  top: 24%;
+  transform: translateX(-50%);
+  width: 72%;
+  height: 24%;
+  background: radial-gradient(ellipse at center, rgba(255, 32, 32, 0.85) 0%, rgba(255, 0, 0, 0.38) 42%, rgba(255, 0, 0, 0) 72%);
+  filter: blur(2px);
+  pointer-events: none;
+  animation: boss-eye-pulse 2.4s ease-in-out infinite;
+}
+@keyframes boss-eye-pulse {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .boss-eye-glow { animation: none; }
+  .boss-stage-overlay::before,
+  .boss-stage-overlay::after { animation: none; }
+}
+
+/* Boss stage: dark red-purple vignette + drifting fog over the board.
+   pointer-events:none so it never blocks play; low opacity in the center
+   so the cards stay readable. */
+.boss-stage-overlay { display: none; }
+.game-board.boss-mode .boss-stage-overlay {
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 120% 90% at 50% 50%, transparent 52%, rgba(20, 0, 8, 0.55) 100%),
+    radial-gradient(ellipse 60% 40% at 20% 18%, rgba(128, 0, 32, 0.12), transparent 70%),
+    radial-gradient(ellipse 60% 40% at 82% 82%, rgba(64, 0, 64, 0.14), transparent 70%);
+}
+.game-board.boss-mode .boss-stage-overlay::before,
+.game-board.boss-mode .boss-stage-overlay::after {
+  content: "";
+  position: absolute;
+  width: 140%;
+  height: 34%;
+  border-radius: 50%;
+  filter: blur(26px);
+  background: radial-gradient(ellipse at center, rgba(120, 20, 60, 0.20), transparent 70%);
+  animation: boss-fog-drift 26s ease-in-out infinite alternate;
+}
+.game-board.boss-mode .boss-stage-overlay::before { top: 6%; left: -20%; }
+.game-board.boss-mode .boss-stage-overlay::after { bottom: 4%; right: -20%; animation-delay: -13s; }
+@keyframes boss-fog-drift {
+  from { transform: translateX(-4%); }
+  to { transform: translateX(4%); }
+}
+
+/* BEAST SLAYER title on the win screen (boss defeat only). */
+.beast-slayer-title {
+  margin-top: 10px;
+  font-family: var(--font-display, serif);
+  font-size: clamp(18px, 3vh, 26px);
+  font-weight: 900;
+  letter-spacing: 0.28em;
+  color: #ffd700;
+  text-shadow: 0 0 18px rgba(255, 0, 64, 0.85), 0 0 34px rgba(255, 215, 0, 0.5);
+  text-align: center;
+}
+.beast-slayer-title span {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.55em;
+  letter-spacing: 0.32em;
+  color: #ffb3c2;
+}

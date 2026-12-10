@@ -47,6 +47,49 @@ function syncGuideToggleBtn() {
   btn.setAttribute('aria-pressed', guideMode === 'on' ? 'true' : 'false');
 }
 
+// ── Hidden boss "Metamore Beast" ────────────────────────────────────────
+// Secret command on the title screen: press ArrowUp 5 times in a row
+// (PC keyboard) or tap the title crest 5 times (smartphone). Either path
+// unlocks the same challenge; the two inputs share one counter. The
+// unlock persists in localStorage. The boss is deliberately NOT mentioned
+// in How-to (hidden element).
+const BEAST_UNLOCK_KEY = 'wcw-beast-unlocked';
+const BEAST_DEFEATED_KEY = 'wcw-beast-defeated';
+let beastUnlocked = false;
+try { beastUnlocked = window.localStorage && localStorage.getItem(BEAST_UNLOCK_KEY) === '1'; } catch (e) {}
+function syncBeastButton() {
+  const btn = document.querySelector('.difficulty-btn[data-difficulty="beast"]');
+  if (btn) btn.hidden = !beastUnlocked;
+}
+syncBeastButton();
+let beastTapCount = 0;
+let beastTapLastAt = 0;
+function registerBeastTap() {
+  if (beastUnlocked) return;
+  const now = Date.now();
+  if (now - beastTapLastAt > 3000) beastTapCount = 0;
+  beastTapLastAt = now;
+  beastTapCount++;
+  if (beastTapCount >= 5) {
+    beastUnlocked = true;
+    try { localStorage.setItem(BEAST_UNLOCK_KEY, '1'); } catch (e) {}
+    syncBeastButton();
+    showToast('隠しボス「メタモルビースト」への挑戦が解禁された！', 4000);
+  }
+}
+document.addEventListener('keydown', (e) => {
+  const title = document.getElementById('screen-title');
+  if (!title || !title.classList.contains('active')) return;
+  if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    registerBeastTap();
+  } else {
+    beastTapCount = 0;
+  }
+});
+const crestWrap = document.querySelector('.title-crest-wrap');
+if (crestWrap) crestWrap.addEventListener('click', registerBeastTap);
+
 // ── CPU difficulty (Batch 3, item A) ──────────────────────────────────────
 // 傭兵 / 騎士 / 将軍. Persisted in localStorage; defaults to 騎士.
 const CPU_DIFFICULTY_KEY = 'wcw-cpu-difficulty';
@@ -55,8 +98,11 @@ try {
   const saved = window.localStorage && localStorage.getItem(CPU_DIFFICULTY_KEY);
   if (saved && CPU_DIFFICULTIES[saved]) cpuDifficultyId = saved;
 } catch (e) { /* storage unavailable: stay on knight */ }
+if (cpuDifficultyId === 'beast' && !beastUnlocked) cpuDifficultyId = 'knight';
 function applyCpuDifficulty(id, { save = true } = {}) {
   if (!CPU_DIFFICULTIES[id]) return;
+  // The beast is only selectable after the secret unlock.
+  if (id === 'beast' && !beastUnlocked) return;
   cpuDifficultyId = id;
   setCpuDifficulty(id);
   if (save) { try { localStorage.setItem(CPU_DIFFICULTY_KEY, id); } catch (e) {} }
@@ -349,7 +395,8 @@ let interactionsInitialized = false;
 
 function startGame() {
   const cpuCounts = { fire: 6, water: 6, plant: 6, light: 6, dark: 6 };
-  GameState.init(GameState.deckCounts, cpuCounts, GameState.deckLv2Counts);
+  GameState.init(GameState.deckCounts, cpuCounts, GameState.deckLv2Counts,
+    { bossMode: cpuDifficultyId === 'beast' });
   // Apply the selected CPU difficulty (Batch 3, item A).
   setCpuDifficulty(cpuDifficultyId);
   // Fresh guide state for the new game (Batch 2, item 5).
@@ -403,6 +450,20 @@ function makeCardEl(card, visible, opts = {}) {
   } else {
     el.classList.add('card-face-down');
   }
+  if (opts.boss) {
+    // Hidden boss aura: an ominous black-purple glow over the whole card.
+    el.classList.add('card-boss');
+    if (showFace) {
+      // Red-eye aura: a SEPARATE layer from the black aura — a soft red
+      // glow over the face area (upper-center of the art). Eye positions
+      // differ per card, so this is a soft glow, not a precise eye mark,
+      // and never a whole-card red tint.
+      const eye = document.createElement('div');
+      eye.className = 'boss-eye-glow';
+      eye.setAttribute('aria-hidden', 'true');
+      el.appendChild(eye);
+    }
+  }
   return el;
 }
 
@@ -417,7 +478,8 @@ function renderCastle(zone, cards, visible, side = 'player') {
   rows.reverse().forEach((row, tierIdx) => {
     const rowEl = document.createElement('div');
     rowEl.className = `castle-row castle-tier-${tierIdx}`;
-    row.forEach(c => rowEl.appendChild(makeCardEl(c, visible)));
+    row.forEach(c => rowEl.appendChild(makeCardEl(c, visible,
+      { boss: side === 'cpu' && GameState.bossMode })));
     pyramid.appendChild(rowEl);
   });
   zone.appendChild(pyramid);
@@ -444,7 +506,8 @@ function renderWall(zone, cards, visible, isPlayer = false) {
     if (isMagiaSel) slot.classList.add('magia-sel');
     if (cards[i]) {
       slot.appendChild(makeCardEl(cards[i], visible,
-        isPlayer ? { draggable: true, source: 'wall', index: i } : {}
+        isPlayer ? { draggable: true, source: 'wall', index: i }
+                 : { boss: GameState.bossMode }
       ));
     }
     if (isMagiaSel) {
@@ -479,7 +542,8 @@ function renderBattle(zone, card, visible, isPlayer = false) {
 
   if (card) {
     const cardEl = makeCardEl(card, visible,
-      isPlayer ? { draggable: true, source: 'battle', index: 0 } : {}
+      isPlayer ? { draggable: true, source: 'battle', index: 0 }
+               : { boss: GameState.bossMode }
     );
     if (rollValue !== null) {
       const rollEl = document.createElement('div');
@@ -524,7 +588,8 @@ function renderHand(zone, cards, visible) {
   }
   cards.forEach((c, i) => {
     row.appendChild(makeCardEl(c, visible,
-      visible ? { draggable: true, source: 'hand', index: i } : {}
+      visible ? { draggable: true, source: 'hand', index: i }
+              : { boss: GameState.bossMode }
     ));
   });
   zone.appendChild(row);
@@ -1486,6 +1551,15 @@ function showWin() {
   SessionState.addWinScore(score);
   document.getElementById('win-score').textContent = score;
   document.getElementById('win-total').textContent = SessionState.totalScore;
+  // Hidden boss defeated: show the BEAST SLAYER title and record the
+  // defeat (localStorage). The normal reward flow is unchanged; the
+  // title is the prize for now, and can be expanded later.
+  const beastTitle = document.getElementById('beast-slayer-title');
+  if (beastTitle) {
+    const isBeastWin = !!GameState.bossMode;
+    beastTitle.hidden = !isBeastWin;
+    if (isBeastWin) { try { localStorage.setItem(BEAST_DEFEATED_KEY, '1'); } catch (e) {} }
+  }
   showScreen('screen-win');
 }
 
@@ -1729,6 +1803,7 @@ export function renderBoard() {
   if (boardEl) {
     boardEl.dataset.activeTurn = GameState.turn;
     boardEl.classList.toggle('is-targeting', magiaTargetMode !== null);
+    boardEl.classList.toggle('boss-mode', !!GameState.bossMode);
   }
   const cpuPanelEl = document.getElementById('cpu-panel');
   const playerPanelEl = document.getElementById('player-panel');

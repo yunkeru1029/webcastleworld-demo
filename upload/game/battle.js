@@ -18,9 +18,12 @@ export function isLv2Card(card) {
 // fire lv2 vs fire lv2 = 200 vs 200; fire lv2 vs light/dark = 200 vs 200.
 export function getBattleMaxes(playerCard, cpuCard) {
   const base = getAffinity(playerCard?.element, cpuCard?.element);
+  // Hidden boss "Metamore Beast": every CPU card counts as lv2 (roll max ×2)
+  // regardless of its image filename. The player side is unchanged.
+  const cpuLv2 = isLv2Card(cpuCard) || (GameState.bossMode && !!cpuCard);
   return {
     playerMax: base.playerMax * (isLv2Card(playerCard) ? 2 : 1),
-    cpuMax:    base.cpuMax    * (isLv2Card(cpuCard)    ? 2 : 1),
+    cpuMax:    base.cpuMax    * (cpuLv2 ? 2 : 1),
   };
 }
 

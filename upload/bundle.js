@@ -91,7 +91,10 @@
     // CPU version of the above (tracked separately:
     cpuMagiaUsedLastTurn: null,
     // CPU using a magia must not block the player's)
-    init(playerCounts, cpuCounts, playerLv2Counts = {}) {
+    bossMode: false,
+    // hidden boss "Metamore Beast": CPU cards all count as lv2
+    // and its wall starts face-up (set via init opts).
+    init(playerCounts, cpuCounts, playerLv2Counts = {}, opts = {}) {
       cardIdCounter = 0;
       this.turn = "player";
       this.actionUsed = false;
@@ -102,10 +105,16 @@
       this.magiaUsedLastTurn = null;
       this.cpuMagiaUsedThisTurn = null;
       this.cpuMagiaUsedLastTurn = null;
+      this.bossMode = !!opts.bossMode;
       const playerDeck = buildDeck(playerCounts, playerLv2Counts);
       const cpuDeck = buildDeck(cpuCounts || { fire: 6, water: 6, plant: 6, light: 6, dark: 6 });
       this.player = this._setup(playerDeck);
       this.cpu = this._setup(cpuDeck);
+      if (this.bossMode) {
+        this.cpu.wall.forEach((c) => {
+          if (c) c.faceUp = true;
+        });
+      }
     },
     _setup(deck) {
       const castle = deck.splice(0, 6);
@@ -360,9 +369,10 @@
   }
   function getBattleMaxes(playerCard, cpuCard) {
     const base = getAffinity(playerCard?.element, cpuCard?.element);
+    const cpuLv2 = isLv2Card(cpuCard) || GameState.bossMode && !!cpuCard;
     return {
       playerMax: base.playerMax * (isLv2Card(playerCard) ? 2 : 1),
-      cpuMax: base.cpuMax * (isLv2Card(cpuCard) ? 2 : 1)
+      cpuMax: base.cpuMax * (cpuLv2 ? 2 : 1)
     };
   }
   function getAffinity(playerElem, cpuElem) {
@@ -673,6 +683,22 @@
       place33: 0.85,
       swap32: 1,
       aggressive33: true
+    },
+    // Hidden boss "Metamore Beast" (unlocked by a secret command on the
+    // title screen; see main.js). General-level AI or better: never misses
+    // a flip, always uses MAGIA when the situation allows, always swaps
+    // away from a bad battle. Its deck is all-lv2 and its wall starts
+    // face-up (GameState.bossMode), so the difficulty here is the AI side.
+    beast: {
+      id: "beast",
+      label: "\u30E1\u30BF\u30E2\u30EB\u30D3\u30FC\u30B9\u30C8",
+      desc: "\u96A0\u3057\u30DC\u30B9\u3002\u6700\u5F37\u306E\u30C7\u30C3\u30AD\u3068\u6700\u5F37\u306E\u5224\u65AD\u3002\u6CB9\u65AD\u3059\u308C\u3070\u4E00\u77AC\u3067\u57CE\u304C\u843D\u3061\u308B\u3002",
+      flipChance: 1,
+      magiaChance: 1,
+      useOnePair: true,
+      place33: 0.9,
+      swap32: 1,
+      aggressive33: true
     }
   };
   var cpuDifficultyId = "knight";
@@ -816,7 +842,7 @@
     const scored = GameState.cpu.wall.map((c, i) => ({ c, i })).filter((x) => x.c);
     const good = scored.filter(({ c }) => {
       const a = getAffinity2(c, playerCard);
-      return a === "favorable" || diff.id === "general" && a === "neutral";
+      return a === "favorable" || (diff.id === "general" || diff.id === "beast") && a === "neutral";
     });
     if (good.length === 0) return null;
     const faceUp = good.filter(({ c }) => c.faceUp);
@@ -5408,6 +5434,48 @@
     btn.textContent = guideMode === "on" ? "\u30AC\u30A4\u30C9\uFF1AON" : "\u30AC\u30A4\u30C9\uFF1AOFF";
     btn.setAttribute("aria-pressed", guideMode === "on" ? "true" : "false");
   }
+  var BEAST_UNLOCK_KEY = "wcw-beast-unlocked";
+  var BEAST_DEFEATED_KEY = "wcw-beast-defeated";
+  var beastUnlocked = false;
+  try {
+    beastUnlocked = window.localStorage && localStorage.getItem(BEAST_UNLOCK_KEY) === "1";
+  } catch (e) {
+  }
+  function syncBeastButton() {
+    const btn = document.querySelector('.difficulty-btn[data-difficulty="beast"]');
+    if (btn) btn.hidden = !beastUnlocked;
+  }
+  syncBeastButton();
+  var beastTapCount = 0;
+  var beastTapLastAt = 0;
+  function registerBeastTap() {
+    if (beastUnlocked) return;
+    const now = Date.now();
+    if (now - beastTapLastAt > 3e3) beastTapCount = 0;
+    beastTapLastAt = now;
+    beastTapCount++;
+    if (beastTapCount >= 5) {
+      beastUnlocked = true;
+      try {
+        localStorage.setItem(BEAST_UNLOCK_KEY, "1");
+      } catch (e) {
+      }
+      syncBeastButton();
+      showToast("\u96A0\u3057\u30DC\u30B9\u300C\u30E1\u30BF\u30E2\u30EB\u30D3\u30FC\u30B9\u30C8\u300D\u3078\u306E\u6311\u6226\u304C\u89E3\u7981\u3055\u308C\u305F\uFF01", 4e3);
+    }
+  }
+  document.addEventListener("keydown", (e) => {
+    const title = document.getElementById("screen-title");
+    if (!title || !title.classList.contains("active")) return;
+    if (e.key === "ArrowUp") {
+      e.preventDefault();
+      registerBeastTap();
+    } else {
+      beastTapCount = 0;
+    }
+  });
+  var crestWrap = document.querySelector(".title-crest-wrap");
+  if (crestWrap) crestWrap.addEventListener("click", registerBeastTap);
   var CPU_DIFFICULTY_KEY = "wcw-cpu-difficulty";
   var cpuDifficultyId2 = "knight";
   try {
@@ -5415,8 +5483,10 @@
     if (saved && CPU_DIFFICULTIES[saved]) cpuDifficultyId2 = saved;
   } catch (e) {
   }
+  if (cpuDifficultyId2 === "beast" && !beastUnlocked) cpuDifficultyId2 = "knight";
   function applyCpuDifficulty(id, { save = true } = {}) {
     if (!CPU_DIFFICULTIES[id]) return;
+    if (id === "beast" && !beastUnlocked) return;
     cpuDifficultyId2 = id;
     setCpuDifficulty(id);
     if (save) {
@@ -5619,7 +5689,12 @@
   var interactionsInitialized = false;
   function startGame() {
     const cpuCounts = { fire: 6, water: 6, plant: 6, light: 6, dark: 6 };
-    GameState.init(GameState.deckCounts, cpuCounts, GameState.deckLv2Counts);
+    GameState.init(
+      GameState.deckCounts,
+      cpuCounts,
+      GameState.deckLv2Counts,
+      { bossMode: cpuDifficultyId2 === "beast" }
+    );
     setCpuDifficulty(cpuDifficultyId2);
     lastGuideKey = "";
     guideSetupShown = false;
@@ -5663,6 +5738,15 @@
     } else {
       el.classList.add("card-face-down");
     }
+    if (opts.boss) {
+      el.classList.add("card-boss");
+      if (showFace) {
+        const eye = document.createElement("div");
+        eye.className = "boss-eye-glow";
+        eye.setAttribute("aria-hidden", "true");
+        el.appendChild(eye);
+      }
+    }
     return el;
   }
   function renderCastle(zone, cards, visible, side = "player") {
@@ -5675,7 +5759,11 @@
     rows.reverse().forEach((row, tierIdx) => {
       const rowEl = document.createElement("div");
       rowEl.className = `castle-row castle-tier-${tierIdx}`;
-      row.forEach((c) => rowEl.appendChild(makeCardEl(c, visible)));
+      row.forEach((c) => rowEl.appendChild(makeCardEl(
+        c,
+        visible,
+        { boss: side === "cpu" && GameState.bossMode }
+      )));
       pyramid.appendChild(rowEl);
     });
     zone.appendChild(pyramid);
@@ -5702,7 +5790,7 @@
         slot.appendChild(makeCardEl(
           cards[i],
           visible,
-          isPlayer ? { draggable: true, source: "wall", index: i } : {}
+          isPlayer ? { draggable: true, source: "wall", index: i } : { boss: GameState.bossMode }
         ));
       }
       if (isMagiaSel) {
@@ -5737,7 +5825,7 @@
       const cardEl = makeCardEl(
         card,
         visible,
-        isPlayer ? { draggable: true, source: "battle", index: 0 } : {}
+        isPlayer ? { draggable: true, source: "battle", index: 0 } : { boss: GameState.bossMode }
       );
       if (rollValue !== null) {
         const rollEl = document.createElement("div");
@@ -5781,7 +5869,7 @@
       row.appendChild(makeCardEl(
         c,
         visible,
-        visible ? { draggable: true, source: "hand", index: i } : {}
+        visible ? { draggable: true, source: "hand", index: i } : { boss: GameState.bossMode }
       ));
     });
     zone.appendChild(row);
@@ -6592,6 +6680,17 @@
     SessionState.addWinScore(score);
     document.getElementById("win-score").textContent = score;
     document.getElementById("win-total").textContent = SessionState.totalScore;
+    const beastTitle = document.getElementById("beast-slayer-title");
+    if (beastTitle) {
+      const isBeastWin = !!GameState.bossMode;
+      beastTitle.hidden = !isBeastWin;
+      if (isBeastWin) {
+        try {
+          localStorage.setItem(BEAST_DEFEATED_KEY, "1");
+        } catch (e) {
+        }
+      }
+    }
     showScreen("screen-win");
   }
   function showLose() {
@@ -6805,6 +6904,7 @@ https://game.webcastleworld.com`;
     if (boardEl) {
       boardEl.dataset.activeTurn = GameState.turn;
       boardEl.classList.toggle("is-targeting", magiaTargetMode !== null);
+      boardEl.classList.toggle("boss-mode", !!GameState.bossMode);
     }
     const cpuPanelEl = document.getElementById("cpu-panel");
     const playerPanelEl = document.getElementById("player-panel");

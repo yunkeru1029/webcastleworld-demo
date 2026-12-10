@@ -91,8 +91,10 @@ const GameState = {
   magiaUsedLastTurn: null,   // magia id used last turn (blocked next turn)
   cpuMagiaUsedThisTurn: null, // CPU version of the above (tracked separately:
   cpuMagiaUsedLastTurn: null, // CPU using a magia must not block the player's)
+  bossMode: false, // hidden boss "Metamore Beast": CPU cards all count as lv2
+                   // and its wall starts face-up (set via init opts).
 
-  init(playerCounts, cpuCounts, playerLv2Counts = {}) {
+  init(playerCounts, cpuCounts, playerLv2Counts = {}, opts = {}) {
     cardIdCounter = 0;
     this.turn = 'player';
     this.actionUsed = false;
@@ -103,12 +105,19 @@ const GameState = {
     this.magiaUsedLastTurn = null;
     this.cpuMagiaUsedThisTurn = null;
     this.cpuMagiaUsedLastTurn = null;
+    this.bossMode = !!opts.bossMode;
 
     const playerDeck = buildDeck(playerCounts, playerLv2Counts);
     const cpuDeck    = buildDeck(cpuCounts || { fire: 6, water: 6, plant: 6, light: 6, dark: 6 });
 
     this.player = this._setup(playerDeck);
     this.cpu    = this._setup(cpuDeck);
+    if (this.bossMode) {
+      // メタモルビースト：ウォールは初めから全てオープン（表向き）。
+      // 城は通常通り裏向き、バトルカードも通常のセットアップ通り
+      // （裏向きのまま。resolveBattle で表になる）。
+      this.cpu.wall.forEach(c => { if (c) c.faceUp = true; });
+    }
   },
 
   _setup(deck) {

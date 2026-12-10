@@ -29,6 +29,18 @@ export const CPU_DIFFICULTIES = {
     useOnePair: true,
     place33: 0.85, swap32: 1, aggressive33: true,
   },
+  // Hidden boss "Metamore Beast" (unlocked by a secret command on the
+  // title screen; see main.js). General-level AI or better: never misses
+  // a flip, always uses MAGIA when the situation allows, always swaps
+  // away from a bad battle. Its deck is all-lv2 and its wall starts
+  // face-up (GameState.bossMode), so the difficulty here is the AI side.
+  beast: {
+    id: 'beast', label: 'メタモルビースト',
+    desc: '隠しボス。最強のデッキと最強の判断。油断すれば一瞬で城が落ちる。',
+    flipChance: 1, magiaChance: 1,
+    useOnePair: true,
+    place33: 0.9, swap32: 1, aggressive33: true,
+  },
 };
 
 let cpuDifficultyId = 'knight';
@@ -258,7 +270,7 @@ function findSwapCandidate(playerCard) {
     .filter(x => x.c);
   const good = scored.filter(({ c }) => {
     const a = getAffinity(c, playerCard);
-    return a === 'favorable' || (diff.id === 'general' && a === 'neutral');
+    return a === 'favorable' || ((diff.id === 'general' || diff.id === 'beast') && a === 'neutral');
   });
   if (good.length === 0) return null;
   const faceUp = good.filter(({ c }) => c.faceUp);
