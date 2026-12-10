@@ -1589,6 +1589,8 @@ export function playVictoryBurst() {
       );
     }
     if (banner.animate) {
+      // Banner stays 3s (was 1.5s): the win moment should be unmissable.
+      // At 1.5s it vanished before the eye (and screenshots) caught it.
       banner.animate(
         [
           { transform: 'translate(-50%, -50%) scale(0.55)', opacity: 0 },
@@ -1597,7 +1599,7 @@ export function playVictoryBurst() {
           { transform: 'translate(-50%, -50%) scale(1)', opacity: 1, offset: 0.72 },
           { transform: 'translate(-50%, -50%) scale(1.05)', opacity: 0 },
         ],
-        { duration: 1500, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' }
+        { duration: 3000, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' }
       );
     }
     r.engine.spawnFlash(cx, cy, Math.min(br.width, br.height) * 0.4, 'gold', 0.4);
@@ -1618,5 +1620,5 @@ export function playVictoryBurst() {
     );
   }
 
-  r.schedule(() => { r.removeNode(flash); r.removeNode(banner); }, 1700);
+  r.schedule(() => { r.removeNode(flash); r.removeNode(banner); }, 3200);
 }
