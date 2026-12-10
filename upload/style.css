@@ -1758,6 +1758,14 @@ html, body {
 
 .title-cta-wrap {
   margin-top: 4px;
+  /* Center the GAME START button: the wrap is as wide as its widest
+     child (difficulty row), and the button is inline-flex, so without
+     this it hugged the left edge on narrow/short viewports
+     (e.g. -30px at 768x432). Flex column centers every row; the other
+     rows already center their own content, so they are unaffected. */
+  display: flex;
+  flex-direction: column;
+  align-items: center;
 }
 #game-start-btn {
   min-width: clamp(220px, 24vw, 310px);
@@ -5722,45 +5730,77 @@ html, body {
   text-shadow: 0 0 12px rgba(255, 255, 255, 0.6);
 }
 
-/* Boss card aura: ominous black-purple glow over the whole card. */
+/* Boss card aura: a black, ominous aura clinging to the whole card.
+   Applies to face-up AND face-down CPU cards alike (the class is added
+   for both). Three layers, all animated with irregular timing so the
+   darkness seems to writhe:
+   - .card-boss itself: pulsing outer glow via animated box-shadow
+     (box-shadow is NOT clipped by the card's overflow:hidden).
+   - ::before: a dark violet vignette breathing inside the card edge.
+   - ::after: a blurred smoke wisp drifting slowly across the card face.
+   No red anywhere: the red-eye layer was removed by user request. */
 .card-boss {
-  box-shadow:
-    0 0 18px rgba(0, 0, 0, 0.9),
-    0 0 28px rgba(128, 0, 64, 0.55),
-    inset 0 0 18px rgba(0, 0, 0, 0.75);
+  animation: boss-aura-pulse 3.4s ease-in-out infinite;
 }
 .card-boss img {
-  filter: saturate(0.75) brightness(0.88);
+  filter: saturate(0.7) brightness(0.85);
 }
-/* Red-eye aura: a SEPARATE layer from the black aura — a soft red glow
-   over the face area (upper-center of the art). Eye positions differ per
-   card, so this is a soft glow, not a precise eye mark, and never a
-   whole-card red tint. Only added on face-up cards (art visible). */
-.boss-eye-glow {
+.card-boss::before,
+.card-boss::after {
+  content: "";
   position: absolute;
-  left: 50%;
-  top: 24%;
-  transform: translateX(-50%);
-  width: 72%;
-  height: 24%;
-  background: radial-gradient(ellipse at center, rgba(255, 32, 32, 0.85) 0%, rgba(255, 0, 0, 0.38) 42%, rgba(255, 0, 0, 0) 72%);
-  filter: blur(2px);
+  inset: 0;
   pointer-events: none;
-  animation: boss-eye-pulse 2.4s ease-in-out infinite;
+  z-index: 1;
 }
-@keyframes boss-eye-pulse {
-  0%, 100% { opacity: 0.55; }
+.card-boss::before {
+  background:
+    radial-gradient(ellipse 118% 118% at 50% 50%, transparent 52%, rgba(8, 0, 18, 0.5) 82%, rgba(0, 0, 0, 0.72) 100%);
+  animation: boss-aura-breathe 2.9s ease-in-out infinite;
+}
+.card-boss::after {
+  background: radial-gradient(ellipse 58% 42% at 50% 50%, rgba(12, 0, 28, 0.62), rgba(46, 0, 70, 0.28) 55%, transparent 76%);
+  filter: blur(3px);
+  animation: boss-aura-wisp 7.1s ease-in-out infinite alternate;
+}
+/* Irregular timing per card so the auras don't pulse in lockstep. */
+.card-boss:nth-child(odd)::after { animation-delay: -3.4s; animation-duration: 8.3s; }
+.card-boss:nth-child(even)::before { animation-delay: -1.4s; }
+@keyframes boss-aura-pulse {
+  0%, 100% {
+    box-shadow:
+      0 0 10px 2px rgba(0, 0, 0, 0.85),
+      0 0 22px 4px rgba(88, 28, 135, 0.45),
+      0 0 44px 10px rgba(0, 0, 0, 0.55),
+      inset 0 0 14px rgba(0, 0, 0, 0.7);
+  }
+  50% {
+    box-shadow:
+      0 0 16px 5px rgba(0, 0, 0, 0.95),
+      0 0 34px 10px rgba(124, 30, 160, 0.65),
+      0 0 62px 16px rgba(20, 0, 40, 0.6),
+      inset 0 0 20px rgba(0, 0, 0, 0.85);
+  }
+}
+@keyframes boss-aura-breathe {
+  0%, 100% { opacity: 0.62; }
   50% { opacity: 1; }
 }
+@keyframes boss-aura-wisp {
+  0% { transform: translate(-16%, -10%) scale(0.9); opacity: 0.55; }
+  50% { transform: translate(10%, 6%) scale(1.12); opacity: 0.95; }
+  100% { transform: translate(16%, -6%) scale(1.0); opacity: 0.7; }
+}
 @media (prefers-reduced-motion: reduce) {
-  .boss-eye-glow { animation: none; }
-  .boss-stage-overlay::before,
+  .card-boss, .card-boss::before, .card-boss::after { animation: none; }
+  .boss-stage-overlay, .boss-stage-overlay::before,
   .boss-stage-overlay::after { animation: none; }
 }
 
-/* Boss stage: dark red-purple vignette + drifting fog over the board.
-   pointer-events:none so it never blocks play; low opacity in the center
-   so the cards stay readable. */
+/* Boss stage: chaotic darkness over the board. Three motions at once:
+   a slowly rotating conic swirl (edges only, center stays readable),
+   drifting dark red/purple blobs, and a slow whole-overlay breathe.
+   pointer-events:none so it never blocks play. */
 .boss-stage-overlay { display: none; }
 .game-board.boss-mode .boss-stage-overlay {
   display: block;
@@ -5769,26 +5809,51 @@ html, body {
   z-index: 1;
   pointer-events: none;
   background:
-    radial-gradient(ellipse 120% 90% at 50% 50%, transparent 52%, rgba(20, 0, 8, 0.55) 100%),
-    radial-gradient(ellipse 60% 40% at 20% 18%, rgba(128, 0, 32, 0.12), transparent 70%),
-    radial-gradient(ellipse 60% 40% at 82% 82%, rgba(64, 0, 64, 0.14), transparent 70%);
+    radial-gradient(ellipse 120% 90% at 50% 50%, transparent 46%, rgba(8, 0, 4, 0.72) 100%),
+    radial-gradient(ellipse 55% 38% at 18% 14%, rgba(96, 0, 24, 0.20), transparent 70%),
+    radial-gradient(ellipse 55% 38% at 84% 86%, rgba(48, 0, 72, 0.22), transparent 70%),
+    radial-gradient(ellipse 40% 30% at 78% 12%, rgba(0, 0, 0, 0.5), transparent 70%);
+  animation: boss-chaos-breathe 7s ease-in-out infinite;
 }
-.game-board.boss-mode .boss-stage-overlay::before,
+.game-board.boss-mode .boss-stage-overlay::before {
+  content: "";
+  position: absolute;
+  width: 170%;
+  height: 170%;
+  left: -35%;
+  top: -35%;
+  background: conic-gradient(from 0deg,
+    rgba(0, 0, 0, 0.55) 0deg, rgba(64, 0, 32, 0.40) 60deg, rgba(0, 0, 0, 0.60) 120deg,
+    rgba(40, 0, 64, 0.45) 180deg, rgba(0, 0, 0, 0.55) 240deg, rgba(96, 0, 16, 0.38) 300deg, rgba(0, 0, 0, 0.55) 360deg);
+  -webkit-mask-image: radial-gradient(circle at 50% 50%, transparent 30%, #000 68%);
+  mask-image: radial-gradient(circle at 50% 50%, transparent 30%, #000 68%);
+  filter: blur(18px);
+  opacity: 0.75;
+  animation: boss-chaos-spin 48s linear infinite;
+}
 .game-board.boss-mode .boss-stage-overlay::after {
   content: "";
   position: absolute;
-  width: 140%;
-  height: 34%;
-  border-radius: 50%;
-  filter: blur(26px);
-  background: radial-gradient(ellipse at center, rgba(120, 20, 60, 0.20), transparent 70%);
-  animation: boss-fog-drift 26s ease-in-out infinite alternate;
+  inset: -12%;
+  background:
+    radial-gradient(ellipse 34% 26% at 22% 30%, rgba(120, 0, 24, 0.28), transparent 70%),
+    radial-gradient(ellipse 30% 24% at 76% 68%, rgba(72, 0, 96, 0.30), transparent 70%),
+    radial-gradient(ellipse 26% 20% at 58% 18%, rgba(0, 0, 0, 0.55), transparent 70%);
+  filter: blur(22px);
+  animation: boss-chaos-drift 11s ease-in-out infinite alternate;
 }
-.game-board.boss-mode .boss-stage-overlay::before { top: 6%; left: -20%; }
-.game-board.boss-mode .boss-stage-overlay::after { bottom: 4%; right: -20%; animation-delay: -13s; }
-@keyframes boss-fog-drift {
-  from { transform: translateX(-4%); }
-  to { transform: translateX(4%); }
+@keyframes boss-chaos-spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes boss-chaos-drift {
+  0% { transform: translate(0, 0) scale(1); opacity: 0.8; }
+  35% { transform: translate(4%, -3%) scale(1.12); opacity: 1; }
+  70% { transform: translate(-3%, 4%) scale(0.94); opacity: 0.7; }
+  100% { transform: translate(2%, 2%) scale(1.06); opacity: 0.9; }
+}
+@keyframes boss-chaos-breathe {
+  0%, 100% { opacity: 0.92; }
+  50% { opacity: 1; }
 }
 
 /* BEAST SLAYER title on the win screen (boss defeat only). */

@@ -23,7 +23,7 @@ import {
   emitPostRenderDiff,
   setPendingMagiaCast,
 } from './ui/vfx-bridge.js';
-import { initSoundSystem, setBgmScene } from './ui/sound.js';
+import { initSoundSystem, setBgmScene, setBossAmbient } from './ui/sound.js';
 import { openCardDetail } from './ui/card-detail.js';
 
 // ── Guide mode (Batch 2, item 5) ──────────────────────────────────
@@ -374,6 +374,12 @@ const SCREEN_BGM_MAP = {
 function showScreen(id) {
   document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
   document.getElementById(id).classList.add('active');
+  // Boss dark ambient FIRST: entering the boss battle starts the drone
+  // (and the BGM guard then keeps the normal battle BGM paused), while
+  // leaving the game screen stops the drone so the scene BGM below can
+  // start cleanly. Idempotent — re-showing the game screen (e.g. after
+  // closing how-to) is a no-op while the drone already plays.
+  setBossAmbient(id === 'screen-game' && !!GameState.bossMode);
   const scene = SCREEN_BGM_MAP[id];
   if (scene) setBgmScene(scene);
 }
@@ -451,18 +457,11 @@ function makeCardEl(card, visible, opts = {}) {
     el.classList.add('card-face-down');
   }
   if (opts.boss) {
-    // Hidden boss aura: an ominous black-purple glow over the whole card.
+    // Hidden boss aura: an ominous black aura around the whole card
+    // (see .card-boss in style.css). Applies to face-up AND face-down
+    // cards alike. No red-eye layer: the user found the red eye aura
+    // tacky, so the boss is black/chaos only.
     el.classList.add('card-boss');
-    if (showFace) {
-      // Red-eye aura: a SEPARATE layer from the black aura — a soft red
-      // glow over the face area (upper-center of the art). Eye positions
-      // differ per card, so this is a soft glow, not a precise eye mark,
-      // and never a whole-card red tint.
-      const eye = document.createElement('div');
-      eye.className = 'boss-eye-glow';
-      eye.setAttribute('aria-hidden', 'true');
-      el.appendChild(eye);
-    }
   }
   return el;
 }

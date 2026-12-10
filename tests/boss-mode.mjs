@@ -12,6 +12,9 @@
 import { GameState } from '../upload/game/state.js';
 import { getBattleMaxes, resolveBattle } from '../upload/game/battle.js';
 import { CPU_DIFFICULTIES } from '../upload/game/cpu.js';
+import { readFileSync } from 'node:fs';
+
+const src = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
 let failures = 0;
 function check(name, cond, detail = '') {
@@ -137,6 +140,33 @@ const CPU_COUNTS = { fire: 6, water: 6, plant: 6, light: 6, dark: 6 };
   check('boss release: every CPU fire/plant loss releases exactly 1',
     badRelease === 0, `badRelease=${badRelease}`);
   GameState.bossMode = false;
+}
+
+// ── (6) Dark rework (2026-12-11): red eye aura removed, black aura /
+// chaotic stage / black battle VFX / synthesized dark ambient ──────────
+{
+  const mainJs = src('upload/main.js');
+  const styleCss = src('upload/style.css');
+  const vfxJs = src('upload/ui/vfx.js');
+  const soundJs = src('upload/ui/sound.js');
+  check('dark rework: no boss-eye-glow in main.js', !mainJs.includes('boss-eye-glow'));
+  check('dark rework: no boss-eye-glow in style.css', !styleCss.includes('boss-eye-glow'));
+  check('dark rework: no boss-eye-pulse keyframes', !styleCss.includes('boss-eye-pulse'));
+  check('dark rework: black aura layers exist (::before/::after)',
+    styleCss.includes('.card-boss::before') && styleCss.includes('.card-boss::after'));
+  check('dark rework: aura pulse keyframes exist', styleCss.includes('@keyframes boss-aura-pulse'));
+  check('dark rework: chaotic stage spin exists', styleCss.includes('@keyframes boss-chaos-spin'));
+  check('dark rework: chaotic stage drift exists', styleCss.includes('@keyframes boss-chaos-drift'));
+  check('dark rework: bossdark palette exists in vfx.js', vfxJs.includes('bossdark'));
+  check('dark rework: clash reads boss-mode class', vfxJs.includes("classList.contains('boss-mode')"));
+  check('dark rework: victory burst still gold (not blackened)',
+    vfxJs.includes('playVictoryBurst') && vfxJs.includes("className = 'vfx-victory-banner'"));
+  check('dark rework: setBossAmbient exported from sound.js',
+    soundJs.includes('export function setBossAmbient'));
+  check('dark rework: dark ambient uses Web Audio API, no audio file',
+    soundJs.includes('AudioContext') && !soundJs.includes('boss.mp3'));
+  check('dark rework: showScreen hooks boss ambient',
+    mainJs.includes("setBossAmbient(id === 'screen-game'"));
 }
 
 if (failures === 0) console.log('ALL PASS');

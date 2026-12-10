@@ -215,6 +215,8 @@ function rampBgmVolume(targetVol, durationMs = 450, onDone = null) {
 }
 
 function startOrUpdateBgm(fadeMs = 500) {
+  // Boss dark ambient replaces the normal BGM during a boss battle.
+  if (bossAmbientNodes) return;
   const cfg = BGM_SCENES[currentScene] || BGM_SCENES.title;
   currentSceneGain = cfg.gain ?? 0.75;
 
@@ -302,6 +304,189 @@ function triggerBgmDuck(duckTo, holdMs) {
       rampBgmVolume(computeTargetBgmVolume(), 650);
     }
   }, holdMs);
+}
+
+// ── Boss dark ambient (Web Audio API, synthesized — no audio files) ─────
+// Metamore Beast battles only: a low, dissonant drone (A1 + Bb1 semitone
+// clash + a tritone Eb2 + a slightly detuned A2) through a slowly sweeping
+// lowpass filter, with slow gain swells. Quiet by design. It REPLACES the
+// normal battle BGM while active, follows the same mute/volume rules, and
+// stops when leaving the boss battle (see setBossAmbient + showScreen).
+let bossAudioCtx = null;
+let bossAmbientNodes = null; // { master, swellGain, voices, lfos } while sounding
+let bossAmbientWantOn = false;
+let bossAmbientStopTimer = null;
+let bossResumeListenerInstalled = false;
+
+function bossAmbientTargetGain() {
+  if (settings.muted) return 0;
+  return clamp01(0.18 * settings.bgmVolume);
+}
+
+function ensureBossContextRunning() {
+  if (!bossAudioCtx) return;
+  if (bossAudioCtx.state === 'running') return;
+  bossAudioCtx.resume().catch(() => {});
+  // Autoplay policy may keep it suspended until the next gesture.
+  if (!bossResumeListenerInstalled) {
+    bossResumeListenerInstalled = true;
+    const tryResume = () => {
+      if (bossAudioCtx && bossAmbientWantOn && !settings.muted) {
+        bossAudioCtx.resume().catch(() => {});
+      }
+    };
+    window.addEventListener('pointerdown', tryResume, { passive: true });
+    window.addEventListener('keydown', tryResume);
+  }
+}
+
+function startBossAmbient() {
+  if (bossAmbientNodes) return true; // already sounding
+  if (typeof window === 'undefined') return false;
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return false;
+  try {
+    if (!bossAudioCtx) bossAudioCtx = new AC();
+    const ctx = bossAudioCtx;
+    ensureBossContextRunning();
+
+    const master = ctx.createGain();
+    master.gain.value = 0;
+    master.connect(ctx.destination);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 300;
+    filter.Q.value = 0.8;
+    filter.connect(master);
+
+    const mkVoice = (type, freq, gainVal, detune = 0) => {
+      const osc = ctx.createOscillator();
+      osc.type = type;
+      osc.frequency.value = freq;
+      osc.detune.value = detune;
+      const g = ctx.createGain();
+      g.gain.value = gainVal;
+      osc.connect(g);
+      g.connect(filter);
+      osc.start();
+      return { osc, gain: g };
+    };
+
+    const voices = [
+      mkVoice('sine', 55.00, 0.50),          // A1 — root drone
+      mkVoice('sine', 58.27, 0.34),          // Bb1 — semitone dissonance
+      mkVoice('sine', 77.78, 0.16),          // Eb2 — tritone darkness
+      mkVoice('triangle', 110.00, 0.10, 5),  // A2, slightly detuned shimmer
+    ];
+
+    // Slow filter sweep: 0.05 Hz LFO, ±140 Hz around 300 Hz.
+    const filterLfo = ctx.createOscillator();
+    filterLfo.type = 'sine';
+    filterLfo.frequency.value = 0.05;
+    const filterLfoGain = ctx.createGain();
+    filterLfoGain.gain.value = 140;
+    filterLfo.connect(filterLfoGain);
+    filterLfoGain.connect(filter.frequency);
+    filterLfo.start();
+
+    // Slow master swell: 0.07 Hz LFO, scaled to ~35% of the target gain.
+    const target = bossAmbientTargetGain();
+    const swellLfo = ctx.createOscillator();
+    swellLfo.type = 'sine';
+    swellLfo.frequency.value = 0.07;
+    const swellGain = ctx.createGain();
+    swellGain.gain.value = target * 0.35;
+    swellLfo.connect(swellGain);
+    swellGain.connect(master.gain);
+    swellLfo.start();
+
+    // Beating on the dissonant voice: 0.11 Hz wobble on the Bb gain.
+    const beatLfo = ctx.createOscillator();
+    beatLfo.type = 'sine';
+    beatLfo.frequency.value = 0.11;
+    const beatGain = ctx.createGain();
+    beatGain.gain.value = 0.10;
+    beatLfo.connect(beatGain);
+    beatGain.connect(voices[1].gain.gain);
+    beatLfo.start();
+
+    bossAmbientNodes = { master, swellGain, voices, lfos: [filterLfo, swellLfo, beatLfo] };
+    master.gain.setTargetAtTime(target, ctx.currentTime, 0.6);
+    return true;
+  } catch (_) {
+    bossAmbientNodes = null;
+    return false;
+  }
+}
+
+function stopBossAmbient(fadeMs = 700) {
+  if (bossAmbientStopTimer) {
+    clearTimeout(bossAmbientStopTimer);
+    bossAmbientStopTimer = null;
+  }
+  if (!bossAmbientNodes || !bossAudioCtx) return;
+  const nodes = bossAmbientNodes;
+  bossAmbientNodes = null;
+  const ctx = bossAudioCtx;
+  try {
+    nodes.master.gain.setTargetAtTime(0, ctx.currentTime, Math.max(0.1, fadeMs / 1000 / 3));
+  } catch (_) { /* ignore */ }
+  bossAmbientStopTimer = setTimeout(() => {
+    bossAmbientStopTimer = null;
+    try {
+      nodes.voices.forEach(v => { try { v.osc.stop(); } catch (_) {} });
+      nodes.lfos.forEach(o => { try { o.stop(); } catch (_) {} });
+      nodes.master.disconnect();
+    } catch (_) { /* ignore */ }
+  }, fadeMs + 120);
+}
+
+function syncBossAmbientGain() {
+  if (!bossAmbientNodes || !bossAudioCtx) return;
+  const target = bossAmbientTargetGain();
+  bossAmbientNodes.master.gain.setTargetAtTime(target, bossAudioCtx.currentTime, 0.25);
+  bossAmbientNodes.swellGain.gain.setTargetAtTime(target * 0.35, bossAudioCtx.currentTime, 0.25);
+}
+
+function syncBossAmbient() {
+  if (!bossAmbientWantOn) return;
+  if (settings.muted || document.hidden) {
+    if (bossAmbientNodes) stopBossAmbient(300);
+    else if (bossAudioCtx && bossAudioCtx.state === 'running') {
+      bossAudioCtx.suspend().catch(() => {});
+    }
+    return;
+  }
+  if (bossAmbientNodes) {
+    if (bossAudioCtx.state === 'suspended') bossAudioCtx.resume().catch(() => {});
+    syncBossAmbientGain();
+  } else {
+    setBossAmbient(true);
+  }
+}
+
+/**
+ * Turn the boss dark ambient on/off. Idempotent. When on, the normal
+ * battle BGM is paused so the drone is the music; when off, the caller
+ * (showScreen) starts the scene BGM right after, so this does not
+ * restore BGM itself.
+ */
+export function setBossAmbient(on) {
+  bossAmbientWantOn = !!on;
+  if (bossAmbientWantOn) {
+    if (settings.muted || document.hidden) return; // starts via sync on unmute/visible
+    if (startBossAmbient()) {
+      if (activeBgm?.audio && !activeBgm.audio.paused) {
+        const bgm = activeBgm.audio;
+        rampBgmVolume(0, 250, () => {
+          try { if (activeBgm?.audio === bgm) bgm.pause(); } catch (_) {}
+        });
+      }
+    }
+  } else {
+    stopBossAmbient(700);
+  }
 }
 
 // ── Public SE / BGM API ──────────────────────────────────────────────────
@@ -400,6 +585,7 @@ export function setBgmVolume(value) {
   if (unlocked) {
     startOrUpdateBgm(120);
   }
+  syncBossAmbientGain();
   notifyAudioUI();
 }
 
@@ -418,6 +604,7 @@ export function toggleMute() {
   if (unlocked) {
     startOrUpdateBgm(180);
   }
+  syncBossAmbient();
   if (!settings.muted) {
     playSE('ui_click', { ignoreCooldown: true, volume: 0.7 });
   }
@@ -633,6 +820,18 @@ function bindUnlockAndVisibility() {
   window.addEventListener('touchstart', onGesture, { capture: true, passive: true });
 
   document.addEventListener('visibilitychange', () => {
+    // Boss drone: suspend while hidden, resume when visible again.
+    if (document.hidden) {
+      if (bossAudioCtx && bossAmbientNodes) {
+        bossAudioCtx.suspend().catch(() => {});
+      }
+    } else if (bossAmbientWantOn && !settings.muted) {
+      if (bossAmbientNodes) {
+        if (bossAudioCtx) bossAudioCtx.resume().catch(() => {});
+      } else {
+        setBossAmbient(true);
+      }
+    }
     if (!unlocked || !activeBgm?.audio) return;
     if (document.hidden) {
       try { activeBgm.audio.pause(); } catch (_) { /* ignore */ }

@@ -1723,7 +1723,12 @@
     plant: { primary: "#1db954", glow: "#7dff9b", core: "#ebfff0", edge: "#5ee382" },
     light: { primary: "#ffd700", glow: "#fff5b8", core: "#ffffff", edge: "#ffe875" },
     dark: { primary: "#9b30ff", glow: "#df70ff", core: "#fae0ff", edge: "#c668ff" },
-    gold: { primary: "#d4af37", glow: "#f5d98e", core: "#fffbe6", edge: "#f5d98e" }
+    gold: { primary: "#d4af37", glow: "#f5d98e", core: "#fffbe6", edge: "#f5d98e" },
+    // Boss battle palette: near-black particles with a dark-violet glow.
+    // Used for EVERY battle effect while fighting Metamore Beast, both
+    // directions (boss attacking and boss being attacked). The VICTORY
+    // burst deliberately keeps its own gold palette (playVictoryBurst).
+    bossdark: { primary: "#050508", glow: "#6d28a8", core: "#c9a7ff", edge: "#2e1065" }
   };
   var CRACK_SVG_MARKUP = '<svg class="vfx-crack-svg" viewBox="0 0 100 140" preserveAspectRatio="none" aria-hidden="true"><path d="M50 8 L44 38 L58 64 L36 96 L52 132"/><path d="M44 38 L14 52"/><path d="M58 64 L88 54"/><path d="M58 64 L84 94"/><path d="M36 96 L12 108"/></svg>';
   function pal(element) {
@@ -1864,6 +1869,7 @@
         else if (element === "water") gy = 260;
         else if (element === "plant") gy = 60;
         else if (element === "dark") gy = -40;
+        else if (element === "bossdark") gy = -40;
         else if (element === "light") gy = -50;
         this._push({
           kind: isStar ? "star" : "spark",
@@ -1877,7 +1883,7 @@
           color: i % 3 === 0 ? c.core : i % 2 === 0 ? c.glow : c.primary,
           age: 0,
           life: rand(0.32, 0.68),
-          swirl: element === "dark" ? rand(-2.8, 2.8) : 0
+          swirl: element === "dark" || element === "bossdark" ? rand(-2.8, 2.8) : 0
         });
       }
     }
@@ -2830,6 +2836,13 @@
       const pAdv = pMax > cMax;
       const cAdv = cMax > pMax;
       const bothAdv = pMax === 200 && cMax === 200;
+      const bossBattle = boardEl.classList.contains("boss-mode");
+      const pFx = bossBattle ? "bossdark" : pElem;
+      const cFx = bossBattle ? "bossdark" : cElem;
+      const flashFx = bossBattle ? "bossdark" : "light";
+      const goldFx = bossBattle ? "bossdark" : "gold";
+      const darkFx = bossBattle ? "bossdark" : "dark";
+      const waterFx = bossBattle ? "bossdark" : "water";
       const tChargeEnd = isCpu ? 170 : 195;
       const tImpact = isCpu ? 300 : 335;
       const tReturnEnd = isCpu ? 420 : 460;
@@ -2864,12 +2877,12 @@
         );
       }
       if (pAdv || bothAdv) {
-        engine.spawnRing(pLoc.cx, pLoc.cy, 8, Math.max(pLoc.width, pLoc.height) * 1.05, pElem, 3.6, 0.36);
-        engine.spawnBurst(pLoc.cx, pLoc.cy, pElem, 14, 0.72);
+        engine.spawnRing(pLoc.cx, pLoc.cy, 8, Math.max(pLoc.width, pLoc.height) * 1.05, pFx, 3.6, 0.36);
+        engine.spawnBurst(pLoc.cx, pLoc.cy, pFx, 14, 0.72);
       }
       if (cAdv || bothAdv) {
-        engine.spawnRing(cLoc.cx, cLoc.cy, 8, Math.max(cLoc.width, cLoc.height) * 1.05, cElem, 3.6, 0.36);
-        engine.spawnBurst(cLoc.cx, cLoc.cy, cElem, 14, 0.72);
+        engine.spawnRing(cLoc.cx, cLoc.cy, 8, Math.max(cLoc.width, cLoc.height) * 1.05, cFx, 3.6, 0.36);
+        engine.spawnBurst(cLoc.cx, cLoc.cy, cFx, 14, 0.72);
       }
       const clashX = (pLoc.cx + cLoc.cx) * 0.5;
       const clashY = (pLoc.cy + cLoc.cy) * 0.5;
@@ -2903,11 +2916,11 @@
         if (activeBattle !== b) return;
         triggerBoardShake(true);
         const impactR = Math.min(br.width, br.height) * 0.22;
-        engine.spawnFlash(clashX, clashY, impactR * 1.1, "light", 0.28);
-        engine.spawnRing(clashX, clashY, 10, impactR * 1.25, pElem, 5, 0.44);
-        engine.spawnRing(clashX, clashY, 16, impactR * 0.95, cElem, 3.6, 0.36);
-        engine.spawnBurst(clashX, clashY, pElem, 22, 1.15);
-        engine.spawnBurst(clashX, clashY, cElem, 22, 1.15);
+        engine.spawnFlash(clashX, clashY, impactR * 1.1, flashFx, 0.28);
+        engine.spawnRing(clashX, clashY, 10, impactR * 1.25, pFx, 5, 0.44);
+        engine.spawnRing(clashX, clashY, 16, impactR * 0.95, cFx, 3.6, 0.36);
+        engine.spawnBurst(clashX, clashY, pFx, 22, 1.15);
+        engine.spawnBurst(clashX, clashY, cFx, 22, 1.15);
       }, tImpact, b.timers);
       const makeRollBox = (loc, maxVal) => {
         const box = document.createElement("div");
@@ -2957,25 +2970,25 @@
             if (outcome === "player") {
               pRollUI.box.classList.add("is-winner");
               cRollUI.box.classList.add("is-loser");
-              engine.spawnFlash(pLoc.cx, pLoc.cy, Math.max(pLoc.width, pLoc.height) * 1.1, "light", 0.32);
-              engine.spawnPillar(pLoc.cx, pLoc.cy, pLoc.width * 0.65, pLoc.height * 2.2, "gold", 0.52);
-              engine.spawnRing(pLoc.cx, pLoc.cy, 8, pLoc.width * 1.35, "gold", 4, 0.44);
-              engine.spawnBurst(pLoc.cx, pLoc.cy, "light", 22, 1);
+              engine.spawnFlash(pLoc.cx, pLoc.cy, Math.max(pLoc.width, pLoc.height) * 1.1, flashFx, 0.32);
+              engine.spawnPillar(pLoc.cx, pLoc.cy, pLoc.width * 0.65, pLoc.height * 2.2, goldFx, 0.52);
+              engine.spawnRing(pLoc.cx, pLoc.cy, 8, pLoc.width * 1.35, goldFx, 4, 0.44);
+              engine.spawnBurst(pLoc.cx, pLoc.cy, flashFx, 22, 1);
               cGhost.insertAdjacentHTML("beforeend", CRACK_SVG_MARKUP);
             } else if (outcome === "cpu") {
               cRollUI.box.classList.add("is-winner");
               pRollUI.box.classList.add("is-loser");
-              engine.spawnFlash(cLoc.cx, cLoc.cy, Math.max(cLoc.width, cLoc.height) * 1.1, "dark", 0.32);
-              engine.spawnPillar(cLoc.cx, cLoc.cy, cLoc.width * 0.65, cLoc.height * 2.2, "dark", 0.52);
-              engine.spawnRing(cLoc.cx, cLoc.cy, 8, cLoc.width * 1.35, "dark", 4, 0.44);
-              engine.spawnBurst(cLoc.cx, cLoc.cy, "dark", 22, 1);
+              engine.spawnFlash(cLoc.cx, cLoc.cy, Math.max(cLoc.width, cLoc.height) * 1.1, darkFx, 0.32);
+              engine.spawnPillar(cLoc.cx, cLoc.cy, cLoc.width * 0.65, cLoc.height * 2.2, darkFx, 0.52);
+              engine.spawnRing(cLoc.cx, cLoc.cy, 8, cLoc.width * 1.35, darkFx, 4, 0.44);
+              engine.spawnBurst(cLoc.cx, cLoc.cy, darkFx, 22, 1);
               pGhost.insertAdjacentHTML("beforeend", CRACK_SVG_MARKUP);
             } else {
               pRollUI.box.classList.add("is-draw");
               cRollUI.box.classList.add("is-draw");
-              engine.spawnRing(clashX, clashY, 12, Math.min(br.width, br.height) * 0.32, "water", 4.5, 0.48);
-              engine.spawnRing(clashX, clashY, 24, Math.min(br.width, br.height) * 0.24, "light", 3, 0.38);
-              engine.spawnBurst(clashX, clashY, "water", 20, 0.95);
+              engine.spawnRing(clashX, clashY, 12, Math.min(br.width, br.height) * 0.32, waterFx, 4.5, 0.48);
+              engine.spawnRing(clashX, clashY, 24, Math.min(br.width, br.height) * 0.24, flashFx, 3, 0.38);
+              engine.spawnBurst(clashX, clashY, waterFx, 20, 0.95);
               pGhost.insertAdjacentHTML("beforeend", CRACK_SVG_MARKUP);
               cGhost.insertAdjacentHTML("beforeend", CRACK_SVG_MARKUP);
             }
@@ -2992,7 +3005,7 @@
           playShatterEffect({
             rect: payload.cpuRect,
             discardRect: payload.cpuDiscardRect,
-            element: cElem,
+            element: cFx,
             showTag: false
           });
         }
@@ -3001,7 +3014,7 @@
           playShatterEffect({
             rect: payload.playerRect,
             discardRect: payload.playerDiscardRect,
-            element: pElem,
+            element: pFx,
             showTag: false
           });
         }
@@ -4962,6 +4975,7 @@
     bgmFadeRaf = requestAnimationFrame(step);
   }
   function startOrUpdateBgm(fadeMs = 500) {
+    if (bossAmbientNodes) return;
     const cfg = BGM_SCENES[currentScene] || BGM_SCENES.title;
     currentSceneGain = cfg.gain ?? 0.75;
     if (!unlocked || brokenSrcs.has(cfg.src)) return;
@@ -5047,6 +5061,180 @@
       }
     }, holdMs);
   }
+  var bossAudioCtx = null;
+  var bossAmbientNodes = null;
+  var bossAmbientWantOn = false;
+  var bossAmbientStopTimer = null;
+  var bossResumeListenerInstalled = false;
+  function bossAmbientTargetGain() {
+    if (settings.muted) return 0;
+    return clamp01(0.18 * settings.bgmVolume);
+  }
+  function ensureBossContextRunning() {
+    if (!bossAudioCtx) return;
+    if (bossAudioCtx.state === "running") return;
+    bossAudioCtx.resume().catch(() => {
+    });
+    if (!bossResumeListenerInstalled) {
+      bossResumeListenerInstalled = true;
+      const tryResume = () => {
+        if (bossAudioCtx && bossAmbientWantOn && !settings.muted) {
+          bossAudioCtx.resume().catch(() => {
+          });
+        }
+      };
+      window.addEventListener("pointerdown", tryResume, { passive: true });
+      window.addEventListener("keydown", tryResume);
+    }
+  }
+  function startBossAmbient() {
+    if (bossAmbientNodes) return true;
+    if (typeof window === "undefined") return false;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return false;
+    try {
+      if (!bossAudioCtx) bossAudioCtx = new AC();
+      const ctx = bossAudioCtx;
+      ensureBossContextRunning();
+      const master = ctx.createGain();
+      master.gain.value = 0;
+      master.connect(ctx.destination);
+      const filter = ctx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.value = 300;
+      filter.Q.value = 0.8;
+      filter.connect(master);
+      const mkVoice = (type, freq, gainVal, detune = 0) => {
+        const osc = ctx.createOscillator();
+        osc.type = type;
+        osc.frequency.value = freq;
+        osc.detune.value = detune;
+        const g = ctx.createGain();
+        g.gain.value = gainVal;
+        osc.connect(g);
+        g.connect(filter);
+        osc.start();
+        return { osc, gain: g };
+      };
+      const voices = [
+        mkVoice("sine", 55, 0.5),
+        // A1 — root drone
+        mkVoice("sine", 58.27, 0.34),
+        // Bb1 — semitone dissonance
+        mkVoice("sine", 77.78, 0.16),
+        // Eb2 — tritone darkness
+        mkVoice("triangle", 110, 0.1, 5)
+        // A2, slightly detuned shimmer
+      ];
+      const filterLfo = ctx.createOscillator();
+      filterLfo.type = "sine";
+      filterLfo.frequency.value = 0.05;
+      const filterLfoGain = ctx.createGain();
+      filterLfoGain.gain.value = 140;
+      filterLfo.connect(filterLfoGain);
+      filterLfoGain.connect(filter.frequency);
+      filterLfo.start();
+      const target = bossAmbientTargetGain();
+      const swellLfo = ctx.createOscillator();
+      swellLfo.type = "sine";
+      swellLfo.frequency.value = 0.07;
+      const swellGain = ctx.createGain();
+      swellGain.gain.value = target * 0.35;
+      swellLfo.connect(swellGain);
+      swellGain.connect(master.gain);
+      swellLfo.start();
+      const beatLfo = ctx.createOscillator();
+      beatLfo.type = "sine";
+      beatLfo.frequency.value = 0.11;
+      const beatGain = ctx.createGain();
+      beatGain.gain.value = 0.1;
+      beatLfo.connect(beatGain);
+      beatGain.connect(voices[1].gain.gain);
+      beatLfo.start();
+      bossAmbientNodes = { master, swellGain, voices, lfos: [filterLfo, swellLfo, beatLfo] };
+      master.gain.setTargetAtTime(target, ctx.currentTime, 0.6);
+      return true;
+    } catch (_) {
+      bossAmbientNodes = null;
+      return false;
+    }
+  }
+  function stopBossAmbient(fadeMs = 700) {
+    if (bossAmbientStopTimer) {
+      clearTimeout(bossAmbientStopTimer);
+      bossAmbientStopTimer = null;
+    }
+    if (!bossAmbientNodes || !bossAudioCtx) return;
+    const nodes = bossAmbientNodes;
+    bossAmbientNodes = null;
+    const ctx = bossAudioCtx;
+    try {
+      nodes.master.gain.setTargetAtTime(0, ctx.currentTime, Math.max(0.1, fadeMs / 1e3 / 3));
+    } catch (_) {
+    }
+    bossAmbientStopTimer = setTimeout(() => {
+      bossAmbientStopTimer = null;
+      try {
+        nodes.voices.forEach((v) => {
+          try {
+            v.osc.stop();
+          } catch (_) {
+          }
+        });
+        nodes.lfos.forEach((o) => {
+          try {
+            o.stop();
+          } catch (_) {
+          }
+        });
+        nodes.master.disconnect();
+      } catch (_) {
+      }
+    }, fadeMs + 120);
+  }
+  function syncBossAmbientGain() {
+    if (!bossAmbientNodes || !bossAudioCtx) return;
+    const target = bossAmbientTargetGain();
+    bossAmbientNodes.master.gain.setTargetAtTime(target, bossAudioCtx.currentTime, 0.25);
+    bossAmbientNodes.swellGain.gain.setTargetAtTime(target * 0.35, bossAudioCtx.currentTime, 0.25);
+  }
+  function syncBossAmbient() {
+    if (!bossAmbientWantOn) return;
+    if (settings.muted || document.hidden) {
+      if (bossAmbientNodes) stopBossAmbient(300);
+      else if (bossAudioCtx && bossAudioCtx.state === "running") {
+        bossAudioCtx.suspend().catch(() => {
+        });
+      }
+      return;
+    }
+    if (bossAmbientNodes) {
+      if (bossAudioCtx.state === "suspended") bossAudioCtx.resume().catch(() => {
+      });
+      syncBossAmbientGain();
+    } else {
+      setBossAmbient(true);
+    }
+  }
+  function setBossAmbient(on) {
+    bossAmbientWantOn = !!on;
+    if (bossAmbientWantOn) {
+      if (settings.muted || document.hidden) return;
+      if (startBossAmbient()) {
+        if (activeBgm?.audio && !activeBgm.audio.paused) {
+          const bgm = activeBgm.audio;
+          rampBgmVolume(0, 250, () => {
+            try {
+              if (activeBgm?.audio === bgm) bgm.pause();
+            } catch (_) {
+            }
+          });
+        }
+      }
+    } else {
+      stopBossAmbient(700);
+    }
+  }
   function playSE(key, opts = {}) {
     const def = SE_MANIFEST[key];
     if (!def) return false;
@@ -5126,6 +5314,7 @@
     if (unlocked) {
       startOrUpdateBgm(120);
     }
+    syncBossAmbientGain();
     notifyAudioUI();
   }
   function setSeVolume(value) {
@@ -5142,6 +5331,7 @@
     if (unlocked) {
       startOrUpdateBgm(180);
     }
+    syncBossAmbient();
     if (!settings.muted) {
       playSE("ui_click", { ignoreCooldown: true, volume: 0.7 });
     }
@@ -5311,6 +5501,19 @@
     window.addEventListener("keydown", onGesture, { capture: true, passive: true });
     window.addEventListener("touchstart", onGesture, { capture: true, passive: true });
     document.addEventListener("visibilitychange", () => {
+      if (document.hidden) {
+        if (bossAudioCtx && bossAmbientNodes) {
+          bossAudioCtx.suspend().catch(() => {
+          });
+        }
+      } else if (bossAmbientWantOn && !settings.muted) {
+        if (bossAmbientNodes) {
+          if (bossAudioCtx) bossAudioCtx.resume().catch(() => {
+          });
+        } else {
+          setBossAmbient(true);
+        }
+      }
       if (!unlocked || !activeBgm?.audio) return;
       if (document.hidden) {
         try {
@@ -5672,6 +5875,7 @@
   function showScreen(id) {
     document.querySelectorAll(".screen").forEach((s) => s.classList.remove("active"));
     document.getElementById(id).classList.add("active");
+    setBossAmbient(id === "screen-game" && !!GameState.bossMode);
     const scene = SCREEN_BGM_MAP[id];
     if (scene) setBgmScene(scene);
   }
@@ -5740,12 +5944,6 @@
     }
     if (opts.boss) {
       el.classList.add("card-boss");
-      if (showFace) {
-        const eye = document.createElement("div");
-        eye.className = "boss-eye-glow";
-        eye.setAttribute("aria-hidden", "true");
-        el.appendChild(eye);
-      }
     }
     return el;
   }

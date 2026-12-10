@@ -16,6 +16,11 @@ const ELEM_PALETTE = {
   light: { primary: '#ffd700', glow: '#fff5b8', core: '#ffffff', edge: '#ffe875' },
   dark:  { primary: '#9b30ff', glow: '#df70ff', core: '#fae0ff', edge: '#c668ff' },
   gold:  { primary: '#d4af37', glow: '#f5d98e', core: '#fffbe6', edge: '#f5d98e' },
+  // Boss battle palette: near-black particles with a dark-violet glow.
+  // Used for EVERY battle effect while fighting Metamore Beast, both
+  // directions (boss attacking and boss being attacked). The VICTORY
+  // burst deliberately keeps its own gold palette (playVictoryBurst).
+  bossdark: { primary: '#050508', glow: '#6d28a8', core: '#c9a7ff', edge: '#2e1065' },
 };
 
 const CRACK_SVG_MARKUP =
@@ -179,6 +184,7 @@ class ParticleEngine {
       else if (element === 'water') gy = 260; // splashing droplets
       else if (element === 'plant') gy = 60;  // floating leaves
       else if (element === 'dark') gy = -40;  // eerie wisps
+      else if (element === 'bossdark') gy = -40; // black wisps, same drift as dark
       else if (element === 'light') gy = -50; // radiant motes
 
       this._push({
@@ -193,7 +199,7 @@ class ParticleEngine {
         color: i % 3 === 0 ? c.core : (i % 2 === 0 ? c.glow : c.primary),
         age: 0,
         life: rand(0.32, 0.68),
-        swirl: element === 'dark' ? rand(-2.8, 2.8) : 0,
+        swirl: (element === 'dark' || element === 'bossdark') ? rand(-2.8, 2.8) : 0,
       });
     }
   }
@@ -1253,6 +1259,22 @@ export function initVfxEngine(boardEl) {
     const cAdv = cMax > pMax;
     const bothAdv = pMax === 200 && cMax === 200;
 
+    // Boss battle: every clash effect is black/dark-violet, both
+    // directions (boss attacking and boss being attacked). The board
+    // carries the 'boss-mode' class (set by renderBoard), so the VFX
+    // layer can read it without touching game logic. Affinity banner
+    // text/emblems and roll boxes stay as-is (readable info); only the
+    // flashes, rings, pillars, bursts and shatter particles switch to
+    // the bossdark palette. The VICTORY burst (playVictoryBurst) is
+    // separate and keeps its gold.
+    const bossBattle = boardEl.classList.contains('boss-mode');
+    const pFx = bossBattle ? 'bossdark' : pElem;
+    const cFx = bossBattle ? 'bossdark' : cElem;
+    const flashFx = bossBattle ? 'bossdark' : 'light';
+    const goldFx = bossBattle ? 'bossdark' : 'gold';
+    const darkFx = bossBattle ? 'bossdark' : 'dark';
+    const waterFx = bossBattle ? 'bossdark' : 'water';
+
     // Timing profile (fits comfortably inside 2000ms player auto-advance & 1500ms CPU turn)
     const tChargeEnd = isCpu ? 170 : 195;
     const tImpact    = isCpu ? 300 : 335;
@@ -1308,12 +1330,12 @@ export function initVfxEngine(boardEl) {
 
     // Advantage aura burst on charge start
     if (pAdv || bothAdv) {
-      engine.spawnRing(pLoc.cx, pLoc.cy, 8, Math.max(pLoc.width, pLoc.height) * 1.05, pElem, 3.6, 0.36);
-      engine.spawnBurst(pLoc.cx, pLoc.cy, pElem, 14, 0.72);
+      engine.spawnRing(pLoc.cx, pLoc.cy, 8, Math.max(pLoc.width, pLoc.height) * 1.05, pFx, 3.6, 0.36);
+      engine.spawnBurst(pLoc.cx, pLoc.cy, pFx, 14, 0.72);
     }
     if (cAdv || bothAdv) {
-      engine.spawnRing(cLoc.cx, cLoc.cy, 8, Math.max(cLoc.width, cLoc.height) * 1.05, cElem, 3.6, 0.36);
-      engine.spawnBurst(cLoc.cx, cLoc.cy, cElem, 14, 0.72);
+      engine.spawnRing(cLoc.cx, cLoc.cy, 8, Math.max(cLoc.width, cLoc.height) * 1.05, cFx, 3.6, 0.36);
+      engine.spawnBurst(cLoc.cx, cLoc.cy, cFx, 14, 0.72);
     }
 
     // 3. Charge → Lunge → Clash → Recoil animation for both ghosts
@@ -1354,11 +1376,11 @@ export function initVfxEngine(boardEl) {
       if (activeBattle !== b) return;
       triggerBoardShake(true);
       const impactR = Math.min(br.width, br.height) * 0.22;
-      engine.spawnFlash(clashX, clashY, impactR * 1.1, 'light', 0.28);
-      engine.spawnRing(clashX, clashY, 10, impactR * 1.25, pElem, 5, 0.44);
-      engine.spawnRing(clashX, clashY, 16, impactR * 0.95, cElem, 3.6, 0.36);
-      engine.spawnBurst(clashX, clashY, pElem, 22, 1.15);
-      engine.spawnBurst(clashX, clashY, cElem, 22, 1.15);
+      engine.spawnFlash(clashX, clashY, impactR * 1.1, flashFx, 0.28);
+      engine.spawnRing(clashX, clashY, 10, impactR * 1.25, pFx, 5, 0.44);
+      engine.spawnRing(clashX, clashY, 16, impactR * 0.95, cFx, 3.6, 0.36);
+      engine.spawnBurst(clashX, clashY, pFx, 22, 1.15);
+      engine.spawnBurst(clashX, clashY, cFx, 22, 1.15);
     }, tImpact, b.timers);
 
     // 5. Slot-machine Battle Roll Count-Up (360ms → 760ms)
@@ -1417,25 +1439,25 @@ export function initVfxEngine(boardEl) {
           if (outcome === 'player') {
             pRollUI.box.classList.add('is-winner');
             cRollUI.box.classList.add('is-loser');
-            engine.spawnFlash(pLoc.cx, pLoc.cy, Math.max(pLoc.width, pLoc.height) * 1.1, 'light', 0.32);
-            engine.spawnPillar(pLoc.cx, pLoc.cy, pLoc.width * 0.65, pLoc.height * 2.2, 'gold', 0.52);
-            engine.spawnRing(pLoc.cx, pLoc.cy, 8, pLoc.width * 1.35, 'gold', 4, 0.44);
-            engine.spawnBurst(pLoc.cx, pLoc.cy, 'light', 22, 1.0);
+            engine.spawnFlash(pLoc.cx, pLoc.cy, Math.max(pLoc.width, pLoc.height) * 1.1, flashFx, 0.32);
+            engine.spawnPillar(pLoc.cx, pLoc.cy, pLoc.width * 0.65, pLoc.height * 2.2, goldFx, 0.52);
+            engine.spawnRing(pLoc.cx, pLoc.cy, 8, pLoc.width * 1.35, goldFx, 4, 0.44);
+            engine.spawnBurst(pLoc.cx, pLoc.cy, flashFx, 22, 1.0);
             cGhost.insertAdjacentHTML('beforeend', CRACK_SVG_MARKUP);
           } else if (outcome === 'cpu') {
             cRollUI.box.classList.add('is-winner');
             pRollUI.box.classList.add('is-loser');
-            engine.spawnFlash(cLoc.cx, cLoc.cy, Math.max(cLoc.width, cLoc.height) * 1.1, 'dark', 0.32);
-            engine.spawnPillar(cLoc.cx, cLoc.cy, cLoc.width * 0.65, cLoc.height * 2.2, 'dark', 0.52);
-            engine.spawnRing(cLoc.cx, cLoc.cy, 8, cLoc.width * 1.35, 'dark', 4, 0.44);
-            engine.spawnBurst(cLoc.cx, cLoc.cy, 'dark', 22, 1.0);
+            engine.spawnFlash(cLoc.cx, cLoc.cy, Math.max(cLoc.width, cLoc.height) * 1.1, darkFx, 0.32);
+            engine.spawnPillar(cLoc.cx, cLoc.cy, cLoc.width * 0.65, cLoc.height * 2.2, darkFx, 0.52);
+            engine.spawnRing(cLoc.cx, cLoc.cy, 8, cLoc.width * 1.35, darkFx, 4, 0.44);
+            engine.spawnBurst(cLoc.cx, cLoc.cy, darkFx, 22, 1.0);
             pGhost.insertAdjacentHTML('beforeend', CRACK_SVG_MARKUP);
           } else {
             pRollUI.box.classList.add('is-draw');
             cRollUI.box.classList.add('is-draw');
-            engine.spawnRing(clashX, clashY, 12, Math.min(br.width, br.height) * 0.32, 'water', 4.5, 0.48);
-            engine.spawnRing(clashX, clashY, 24, Math.min(br.width, br.height) * 0.24, 'light', 3, 0.38);
-            engine.spawnBurst(clashX, clashY, 'water', 20, 0.95);
+            engine.spawnRing(clashX, clashY, 12, Math.min(br.width, br.height) * 0.32, waterFx, 4.5, 0.48);
+            engine.spawnRing(clashX, clashY, 24, Math.min(br.width, br.height) * 0.24, flashFx, 3, 0.38);
+            engine.spawnBurst(clashX, clashY, waterFx, 20, 0.95);
             pGhost.insertAdjacentHTML('beforeend', CRACK_SVG_MARKUP);
             cGhost.insertAdjacentHTML('beforeend', CRACK_SVG_MARKUP);
           }
@@ -1455,7 +1477,7 @@ export function initVfxEngine(boardEl) {
         playShatterEffect({
           rect: payload.cpuRect,
           discardRect: payload.cpuDiscardRect,
-          element: cElem,
+          element: cFx,
           showTag: false,
         });
       }
@@ -1464,7 +1486,7 @@ export function initVfxEngine(boardEl) {
         playShatterEffect({
           rect: payload.playerRect,
           discardRect: payload.playerDiscardRect,
-          element: pElem,
+          element: pFx,
           showTag: false,
         });
       }
