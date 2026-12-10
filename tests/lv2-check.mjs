@@ -12,6 +12,7 @@
 // implement lv2 in battle code, or change the rulebook to match the code.
 import { GameState } from '../upload/game/state.js';
 import { resolveBattle } from '../upload/game/battle.js';
+import { getBattleMaxes } from '../upload/game/battle.js';
 
 let failures = 0;
 function check(name, cond, detail = '') {
@@ -30,6 +31,27 @@ function setBattle(pCard, cCard, pCastleN = 6, cCastleN = 6) {
   GameState.cpu = { castle: castle(cCastleN), deck: [], discard: [], wall: [], battle: cCard, hand: [] };
   GameState.battleRolls = null;
   GameState.pendingBattleResult = null;
+}
+
+// (0) Direct max computation: getBattleMaxes must match the rulebook table
+// exactly, including the asymmetric cases (unfavorable lv2 vs favorable lv1).
+// The display (affinity badge, battle calc line) shares this helper.
+{
+  const cases = [
+    // [player card, cpu card, expected playerMax, expected cpuMax, label]
+    [lv2('fire'), lv1('plant'), 400, 100, 'fire lv2 vs plant lv1'],
+    [lv2('plant'), lv1('fire'), 200, 200, 'plant lv2 vs fire lv1 (unfavorable lv2)'],
+    [lv2('fire'), lv1('water'), 200, 200, 'fire lv2 vs water lv1'],
+    [lv2('plant'), lv1('water'), 400, 100, 'plant lv2 vs water lv1'],
+    [lv1('fire'), lv1('plant'), 200, 100, 'fire lv1 vs plant lv1 (control)'],
+    [lv2('fire'), lv2('fire'), 200, 200, 'fire lv2 vs fire lv2'],
+    [lv2('fire'), lv1('light'), 200, 200, 'fire lv2 vs light lv1'],
+  ];
+  for (const [p, c, expP, expC, label] of cases) {
+    const { playerMax, cpuMax } = getBattleMaxes(p, c);
+    console.log(`(0) ${label}: ${playerMax} vs ${cpuMax} (rulebook: ${expP} vs ${expC})`);
+    check(`(0) getBattleMaxes ${label}`, playerMax === expP && cpuMax === expC, `got ${playerMax} vs ${cpuMax}`);
+  }
 }
 
 // (1) Roll range: fire lv2 (player, favorable) vs plant lv1 (cpu).
