@@ -558,11 +558,18 @@
   function isMagiaBlocked(def) {
     return GameState.magiaUsedLastTurn === def.id;
   }
-  function executeMagia(def, target = null, side = "player") {
+  function executeMagia(def, target = null, side = "player", paidIndices = null) {
     const self = GameState[side];
     const enemy = GameState[side === "player" ? "cpu" : "player"];
     const cost = def.handCost === null ? self.hand.length : def.handCost;
-    self.discard.push(...self.hand.splice(self.hand.length - cost, cost));
+    const chosen = _validPaidIndices(paidIndices, cost, self.hand.length);
+    if (chosen) {
+      const paid = chosen.map((i) => self.hand[i]);
+      chosen.forEach((i) => self.hand.splice(i, 1));
+      self.discard.push(...paid);
+    } else {
+      self.discard.push(...self.hand.splice(self.hand.length - cost, cost));
+    }
     switch (def.id) {
       case "one_pair":
         GameState.drawCard(side);
@@ -593,6 +600,16 @@
         break;
     }
     if (side === "player") GameState.magiaUsedThisTurn = def.id;
+  }
+  function _validPaidIndices(paidIndices, cost, handLength) {
+    if (!Array.isArray(paidIndices) || paidIndices.length !== cost) return null;
+    if (cost === 0) return null;
+    const uniq = new Set(paidIndices);
+    if (uniq.size !== cost) return null;
+    for (const i of paidIndices) {
+      if (!Number.isInteger(i) || i < 0 || i >= handLength) return null;
+    }
+    return [...paidIndices].sort((a, b) => b - a);
   }
   function _destroyAndFill(target, cpu) {
     if (cpu.battle === target) {
@@ -5371,8 +5388,10 @@
   }
   var magiaSelected = /* @__PURE__ */ new Set();
   var magiaTargetMode = null;
+  var magiaCostMode = null;
+  var magiaCostSelected = /* @__PURE__ */ new Set();
   function canSelectMagia() {
-    return GameState.turn === "player" && GameState.phase === "action" && GameState.magiaUsedThisTurn === null && magiaTargetMode === null;
+    return GameState.turn === "player" && GameState.phase === "action" && GameState.magiaUsedThisTurn === null && magiaTargetMode === null && magiaCostMode === null;
   }
   function isValidTarget(def, card, location) {
     if (def.id === "two_pair") return true;
@@ -5393,12 +5412,45 @@
   }
   function onMagiaTargetSelected(card) {
     const def = magiaTargetMode.def;
+    magiaTargetMode = null;
+    enterMagiaCostMode(def, card);
+  }
+  function enterMagiaCostMode(def, target) {
+    magiaCostMode = { def, target };
+    magiaCostSelected = /* @__PURE__ */ new Set();
+    clearSelection();
+    renderBoard();
+  }
+  function cancelMagiaCostMode() {
+    magiaCostMode = null;
+    magiaCostSelected = /* @__PURE__ */ new Set();
+    magiaTargetMode = null;
+    clearMagiaSelection();
+    clearSelection();
+    renderBoard();
+  }
+  function confirmMagiaCost() {
+    if (!magiaCostMode) return;
+    const { def, target } = magiaCostMode;
+    if (magiaCostSelected.size !== def.handCost) return;
     const selectedWallIndices = [...magiaSelected].sort((a, b) => a - b);
     const selectedCards = selectedWallIndices.map((i) => GameState.player.wall[i]).filter(Boolean);
     setPendingMagiaCast({ side: "player", def, selectedWallIndices, selectedCards });
-    executeMagia(def, card);
+    executeMagia(def, target, "player", [...magiaCostSelected]);
     BattleLog.add(`CASTLE MAGIA\u300C${def.name}\uFF08${def.effectName}\uFF09\u300D\u3092\u767A\u52D5\uFF01`, "player");
+    magiaCostMode = null;
+    magiaCostSelected = /* @__PURE__ */ new Set();
     magiaTargetMode = null;
+    clearMagiaSelection();
+    clearSelection();
+    renderBoard();
+  }
+  function fireMagiaImmediate(def) {
+    const selectedWallIndices = [...magiaSelected].sort((a, b) => a - b);
+    const selectedCards = selectedWallIndices.map((i) => GameState.player.wall[i]).filter(Boolean);
+    setPendingMagiaCast({ side: "player", def, selectedWallIndices, selectedCards });
+    executeMagia(def);
+    BattleLog.add(`CASTLE MAGIA\u300C${def.name}\uFF08${def.effectName}\uFF09\u300D\u3092\u767A\u52D5\uFF01`, "player");
     clearMagiaSelection();
     renderBoard();
   }
@@ -5433,13 +5485,8 @@
       btnEl.innerHTML = `<span class="btn-main-text">${def.btnLabel}</span>` + sub(`Cost: discard ${costStr}`);
       btnEl.className = `${base} btn-magia`;
       btnEl.onclick = () => {
-        const selectedWallIndices = [...magiaSelected].sort((a, b) => a - b);
-        const selectedCards = selectedWallIndices.map((i) => GameState.player.wall[i]).filter(Boolean);
-        setPendingMagiaCast({ side: "player", def, selectedWallIndices, selectedCards });
-        executeMagia(def);
-        BattleLog.add(`CASTLE MAGIA\u300C${def.name}\uFF08${def.effectName}\uFF09\u300D\u3092\u767A\u52D5\uFF01`, "player");
-        clearMagiaSelection();
-        renderBoard();
+        if (def.handCost === null) fireMagiaImmediate(def);
+        else enterMagiaCostMode(def, null);
       };
     }
   }
@@ -5853,6 +5900,8 @@
     const altBtn = document.getElementById("center-btn-alt");
     endBtn.style.display = "none";
     endBtn.onclick = null;
+    endBtn.textContent = "TURN END";
+    endBtn.className = "center-btn btn-end";
     altBtn.style.display = "none";
     altBtn.onclick = null;
     if (winner) {
@@ -5902,6 +5951,33 @@
       btn.innerHTML = `<span class="btn-main-text">Choose the battle card</span><span class="btn-sub">wall \u306E\u30AB\u30FC\u30C9\u3092\u30BF\u30C3\u30D7\u3057\u3066 battle \u3078\u914D\u7F6E</span>`;
       btn.className = "center-btn btn-prompt";
       btn.onclick = null;
+      return;
+    }
+    if (magiaCostMode !== null) {
+      const def = magiaCostMode.def;
+      const need = def.handCost;
+      const remaining = need - magiaCostSelected.size;
+      const ready = remaining === 0;
+      btn.innerHTML = `<span class="btn-main-text">\u6D88\u8CBB\u30AB\u30FC\u30C9\u3092 ${need} \u679A\u9078\u3093\u3067\u304F\u3060\u3055\u3044\uFF08\u3042\u3068 ${remaining} \u679A\uFF09</span><span class="btn-sub">${def.name}\uFF08${def.effectName}\uFF09\u2014 \u624B\u672D\u3092\u30BF\u30C3\u30D7\u3057\u3066\u9078\u629E</span>`;
+      btn.className = "center-btn btn-prompt" + (ready ? " btn-magia-cost-ready" : "");
+      btn.onclick = () => {
+        if (ready) confirmMagiaCost();
+        else {
+          shakeButton(btn);
+          showToast("\u6D88\u8CBB\u30AB\u30FC\u30C9\u3092\u9078\u3093\u3067\u304F\u3060\u3055\u3044");
+        }
+      };
+      altBtn.style.display = "";
+      altBtn.innerHTML = `<span class="btn-main-text">\u3053\u306E\u30AB\u30FC\u30C9\u3067\u652F\u6255\u3046</span>`;
+      altBtn.className = "center-btn center-btn-compact" + (ready ? " btn-magia" : " btn-waiting");
+      altBtn.onclick = ready ? () => confirmMagiaCost() : () => {
+        shakeButton(altBtn);
+        showToast("\u6D88\u8CBB\u30AB\u30FC\u30C9\u3092\u9078\u3093\u3067\u304F\u3060\u3055\u3044");
+      };
+      endBtn.style.display = "";
+      endBtn.textContent = "\u30AD\u30E3\u30F3\u30BB\u30EB";
+      endBtn.className = "center-btn btn-end";
+      endBtn.onclick = cancelMagiaCostMode;
       return;
     }
     if (magiaTargetMode !== null) {
@@ -6050,6 +6126,7 @@
     const battleEl = document.getElementById("player-battle");
     const battleArea = document.querySelector(".player-panel .battle-area");
     function onDragStart(source, e) {
+      if (magiaCostMode !== null) return;
       const card = e.target.closest(".card[data-source]");
       if (!card) return;
       dragState = { source: card.dataset.source, index: parseInt(card.dataset.index ?? "0") };
@@ -6163,6 +6240,10 @@
         }
         return;
       }
+      if (magiaCostMode !== null) {
+        showToast("\u6D88\u8CBB\u30AB\u30FC\u30C9\u3092\u9078\u3093\u3067\u304F\u3060\u3055\u3044");
+        return;
+      }
       if (selectionState) {
         const src = selectionState;
         if (src.source === "wall" && src.index === i) {
@@ -6217,6 +6298,10 @@
     });
     battleEl.addEventListener("click", (e) => {
       if (e.target.closest(".action-overlay")) return;
+      if (magiaCostMode !== null) {
+        showToast("\u6D88\u8CBB\u30AB\u30FC\u30C9\u3092\u9078\u3093\u3067\u304F\u3060\u3055\u3044");
+        return;
+      }
       if (selectionState) {
         const src = selectionState;
         if (src.source === "battle") {
@@ -6270,6 +6355,22 @@
     handZone.addEventListener("click", (e) => {
       if (e.target.closest(".action-overlay")) return;
       if (GameState.phase === "fillBattle") return;
+      if (magiaCostMode !== null) {
+        const costCard = e.target.closest('.card[data-source="hand"]');
+        if (!costCard) return;
+        const costIdx = parseInt(costCard.dataset.index ?? "0");
+        if (magiaCostSelected.has(costIdx)) {
+          magiaCostSelected.delete(costIdx);
+        } else {
+          if (magiaCostSelected.size >= magiaCostMode.def.handCost) {
+            showToast(`\u6D88\u8CBB\u30AB\u30FC\u30C9\u306F ${magiaCostMode.def.handCost} \u679A\u307E\u3067\u3067\u3059`);
+            return;
+          }
+          magiaCostSelected.add(costIdx);
+        }
+        renderBoard();
+        return;
+      }
       const card = e.target.closest('.card[data-source="hand"]');
       if (!card) {
         clearOverlays();
@@ -6645,6 +6746,16 @@ https://game.webcastleworld.com`;
       }
       if (el) el.classList.add("tap-selected");
       else selectionState = null;
+    }
+    if (magiaCostMode !== null) {
+      for (const idx of [...magiaCostSelected]) {
+        if (idx >= GameState.player.hand.length) {
+          magiaCostSelected.delete(idx);
+          continue;
+        }
+        const el = document.querySelector(`#player-hand .card[data-source="hand"][data-index="${idx}"]`);
+        if (el) el.classList.add("magia-cost-selected");
+      }
     }
     updateCenterBtn();
     updateCpuThinking();

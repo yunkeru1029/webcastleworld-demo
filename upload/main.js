@@ -135,6 +135,11 @@ function setSelection(source, index) {
 // ── MAGIA selection state ─────────────────────────────────────────
 let magiaSelected   = new Set(); // wall slot indices selected for MAGIA combo
 let magiaTargetMode = null;      // { def: MAGIA_DEF } | null
+// ── MAGIA cost selection state ────────────────────────────────────
+// After choosing a MAGIA (and its target, if needed), the player picks
+// which hand cards to discard as the cost before the effect fires.
+let magiaCostMode = null;        // { def: MAGIA_DEF, target: object|null } | null
+let magiaCostSelected = new Set(); // hand indices chosen as the cost
 
 // ── Battle result display ─────────────────────────────────────────
 // Player-initiated battles show You Win/Lose/Draw. The result stays on
@@ -145,7 +150,8 @@ function canSelectMagia() {
   return GameState.turn === 'player'
     && GameState.phase === 'action'
     && GameState.magiaUsedThisTurn === null
-    && magiaTargetMode === null; // ターゲット選択中は wall 選択不可
+    && magiaTargetMode === null // ターゲット選択中は wall 選択不可
+    && magiaCostMode === null;  // コスト選択中も wall 選択不可
 }
 
 // 役ごとの有効ターゲット判定
@@ -180,12 +186,57 @@ function buildTargetReticleMarkup(def) {
 
 function onMagiaTargetSelected(card) {
   const def = magiaTargetMode.def;
+  magiaTargetMode = null; // ターゲット決定 → 次はコスト選択へ
+  enterMagiaCostMode(def, card);
+}
+
+// ── MAGIA cost selection ──────────────────────────────────────────
+// 役とターゲットが決まった後、コストとして捨てる手札をプレイヤーが選ぶ。
+// straight（手札全部がコスト）は選択不要なのでここを通らない。
+function enterMagiaCostMode(def, target) {
+  magiaCostMode = { def, target };
+  magiaCostSelected = new Set();
+  clearSelection();
+  renderBoard();
+}
+
+// コスト選択をやめる。マギア不発・コスト不払いで通常のアクションフェーズに戻る。
+function cancelMagiaCostMode() {
+  magiaCostMode = null;
+  magiaCostSelected = new Set();
+  magiaTargetMode = null;
+  clearMagiaSelection();
+  clearSelection();
+  renderBoard();
+}
+
+// 選んだ手札でコストを払ってマギアを発動する。
+function confirmMagiaCost() {
+  if (!magiaCostMode) return;
+  const { def, target } = magiaCostMode;
+  if (magiaCostSelected.size !== def.handCost) return; // 安全弁：枚数不足では発動しない
   const selectedWallIndices = [...magiaSelected].sort((a, b) => a - b);
   const selectedCards = selectedWallIndices.map(i => GameState.player.wall[i]).filter(Boolean);
   setPendingMagiaCast({ side: 'player', def, selectedWallIndices, selectedCards });
-  executeMagia(def, card);
+  executeMagia(def, target, 'player', [...magiaCostSelected]);
   BattleLog.add(`CASTLE MAGIA「${def.name}（${def.effectName}）」を発動！`, 'player');
+  magiaCostMode = null;
+  magiaCostSelected = new Set();
   magiaTargetMode = null;
+  clearMagiaSelection();
+  clearSelection();
+  // MAGIA はアクションに含まれない（1ターン1回まで）。ターンは終わらせず、
+  // そのままアクションフェーズに戻る — この後バトル宣言や 3-1/3-2/3-3 もできる。
+  renderBoard();
+}
+
+// 即時発動（ストレート専用：手札全部がコストで選択不要のため従来通り）。
+function fireMagiaImmediate(def) {
+  const selectedWallIndices = [...magiaSelected].sort((a, b) => a - b);
+  const selectedCards = selectedWallIndices.map(i => GameState.player.wall[i]).filter(Boolean);
+  setPendingMagiaCast({ side: 'player', def, selectedWallIndices, selectedCards });
+  executeMagia(def);
+  BattleLog.add(`CASTLE MAGIA「${def.name}（${def.effectName}）」を発動！`, 'player');
   clearMagiaSelection();
   // MAGIA はアクションに含まれない（1ターン1回まで）。ターンは終わらせず、
   // そのままアクションフェーズに戻る — この後バトル宣言や 3-1/3-2/3-3 もできる。
@@ -231,15 +282,10 @@ function setupMagiaBtn(btnEl, def, compact = false) {
     btnEl.innerHTML = `<span class="btn-main-text">${def.btnLabel}</span>` + sub(`Cost: discard ${costStr}`);
     btnEl.className = `${base} btn-magia`;
     btnEl.onclick = () => {
-      const selectedWallIndices = [...magiaSelected].sort((a, b) => a - b);
-      const selectedCards = selectedWallIndices.map(i => GameState.player.wall[i]).filter(Boolean);
-      setPendingMagiaCast({ side: 'player', def, selectedWallIndices, selectedCards });
-      executeMagia(def);
-      BattleLog.add(`CASTLE MAGIA「${def.name}（${def.effectName}）」を発動！`, 'player');
-      clearMagiaSelection();
-      // MAGIA はアクションに含まれない（1ターン1回まで）。ターンは終わらせず、
-      // そのままアクションフェーズに戻る — この後バトル宣言や 3-1/3-2/3-3 もできる。
-      renderBoard();
+      // straight（手札全部がコスト）は選択不要で即発動。
+      // それ以外はコスト選択モードに入り、捨てる手札をプレイヤーが選ぶ。
+      if (def.handCost === null) fireMagiaImmediate(def);
+      else enterMagiaCostMode(def, null);
     };
   }
 }
@@ -718,6 +764,8 @@ function updateCenterBtn() {
   const altBtn = document.getElementById('center-btn-alt');
   endBtn.style.display = 'none';
   endBtn.onclick = null;
+  endBtn.textContent = 'TURN END'; // コスト選択モードで「キャンセル」に変えた場合の復帰
+  endBtn.className = 'center-btn btn-end';
   altBtn.style.display = 'none';
   altBtn.onclick = null;
 
@@ -792,6 +840,33 @@ function updateCenterBtn() {
     btn.innerHTML = `<span class="btn-main-text">Choose the battle card</span><span class="btn-sub">wall のカードをタップして battle へ配置</span>`;
     btn.className = 'center-btn btn-prompt';
     btn.onclick = null;
+    return;
+  }
+
+  // 4a'. コスト選択モード中（TURN END 非表示 → キャンセルボタンに転用）
+  if (magiaCostMode !== null) {
+    const def = magiaCostMode.def;
+    const need = def.handCost;
+    const remaining = need - magiaCostSelected.size;
+    const ready = remaining === 0;
+    btn.innerHTML = `<span class="btn-main-text">消費カードを ${need} 枚選んでください（あと ${remaining} 枚）</span><span class="btn-sub">${def.name}（${def.effectName}）— 手札をタップして選択</span>`;
+    btn.className = 'center-btn btn-prompt' + (ready ? ' btn-magia-cost-ready' : '');
+    btn.onclick = () => {
+      if (ready) confirmMagiaCost();
+      else { shakeButton(btn); showToast('消費カードを選んでください'); }
+    };
+    // 確定ボタン：N 枚ちょうど選んだときだけ有効
+    altBtn.style.display = '';
+    altBtn.innerHTML = `<span class="btn-main-text">このカードで支払う</span>`;
+    altBtn.className = 'center-btn center-btn-compact' + (ready ? ' btn-magia' : ' btn-waiting');
+    altBtn.onclick = ready
+      ? () => confirmMagiaCost()
+      : () => { shakeButton(altBtn); showToast('消費カードを選んでください'); };
+    // キャンセル：マギア不発・コスト不払いでアクションフェーズに戻る
+    endBtn.style.display = '';
+    endBtn.textContent = 'キャンセル';
+    endBtn.className = 'center-btn btn-end';
+    endBtn.onclick = cancelMagiaCostMode;
     return;
   }
 
@@ -982,6 +1057,8 @@ function initPlayerInteractions() {
 
   // ── dragstart ──
   function onDragStart(source, e) {
+    // コスト選択モード中はドラッグ操作をブロック
+    if (magiaCostMode !== null) return;
     const card = e.target.closest('.card[data-source]');
     if (!card) return;
     dragState = { source: card.dataset.source, index: parseInt(card.dataset.index ?? '0') };
@@ -1110,6 +1187,9 @@ function initPlayerInteractions() {
       return;
     }
 
+    // コスト選択モード中は壁タップをブロック
+    if (magiaCostMode !== null) { showToast('消費カードを選んでください'); return; }
+
     // Active selection → resolve as drop target
     if (selectionState) {
       const src = selectionState;
@@ -1164,6 +1244,9 @@ function initPlayerInteractions() {
   //   • No selection, face-up   battle → start move selection (for 3-2)
   battleEl.addEventListener('click', e => {
     if (e.target.closest('.action-overlay')) return;
+
+    // コスト選択モード中はバトルタップをブロック
+    if (magiaCostMode !== null) { showToast('消費カードを選んでください'); return; }
 
     // Active selection → resolve as drop target
     if (selectionState) {
@@ -1223,6 +1306,25 @@ function initPlayerInteractions() {
     if (e.target.closest('.action-overlay')) return;
     // During fillBattle phase, hand interactions are locked
     if (GameState.phase === 'fillBattle') return;
+
+    // コスト選択モード中：手札タップで消費カードの選択をトグルする
+    if (magiaCostMode !== null) {
+      const costCard = e.target.closest('.card[data-source="hand"]');
+      if (!costCard) return; // 空白タップでは何もしない（キャンセルはボタンで）
+      const costIdx = parseInt(costCard.dataset.index ?? '0');
+      if (magiaCostSelected.has(costIdx)) {
+        magiaCostSelected.delete(costIdx);
+      } else {
+        if (magiaCostSelected.size >= magiaCostMode.def.handCost) {
+          showToast(`消費カードは ${magiaCostMode.def.handCost} 枚までです`);
+          return;
+        }
+        magiaCostSelected.add(costIdx);
+      }
+      renderBoard();
+      return;
+    }
+
     const card = e.target.closest('.card[data-source="hand"]');
     if (!card) {
       // Clicked on empty space inside hand zone → cancel everything
@@ -1652,6 +1754,16 @@ export function renderBoard() {
     }
     if (el) el.classList.add('tap-selected');
     else selectionState = null; // selected element no longer exists
+  }
+
+  // Re-apply MAGIA cost-selection highlight after DOM rebuild.
+  // Stale indices (hand shrank since selection) are pruned.
+  if (magiaCostMode !== null) {
+    for (const idx of [...magiaCostSelected]) {
+      if (idx >= GameState.player.hand.length) { magiaCostSelected.delete(idx); continue; }
+      const el = document.querySelector(`#player-hand .card[data-source="hand"][data-index="${idx}"]`);
+      if (el) el.classList.add('magia-cost-selected');
+    }
   }
 
   updateCenterBtn();

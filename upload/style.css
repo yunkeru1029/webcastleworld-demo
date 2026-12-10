@@ -302,6 +302,37 @@ body {
   50%      { box-shadow: 0 0 24px rgba(255, 215, 0, 0.9); }
 }
 
+/* MAGIA cost selection — hand cards chosen as the cost (gold frame + lift) */
+#player-hand .card.magia-cost-selected {
+  outline: 3px solid #ffd700;
+  outline-offset: 2px;
+  box-shadow:
+    0 0 18px rgba(255, 215, 0, 0.8),
+    inset 0 0 14px rgba(255, 215, 0, 0.4);
+  transform: translateY(-8px);
+  z-index: 7;
+  position: relative;
+  animation: magia-cost-pulse 1.4s ease-in-out infinite;
+}
+@keyframes magia-cost-pulse {
+  0%, 100% { box-shadow: 0 0 14px rgba(255, 215, 0, 0.6), inset 0 0 12px rgba(255, 215, 0, 0.35); }
+  50%      { box-shadow: 0 0 26px rgba(255, 215, 0, 0.95), inset 0 0 16px rgba(255, 215, 0, 0.5); }
+}
+/* Cost prompt button — ready state: N cards chosen, tap to pay.
+   Selector includes .btn-prompt so it wins over the prompt's own border/shadow. */
+.center-btn.btn-prompt.btn-magia-cost-ready {
+  border-color: #ffd700;
+  box-shadow:
+    0 0 0 2px rgba(10, 6, 18, 0.9),
+    0 0 26px rgba(255, 215, 0, 0.65);
+  animation: magia-cost-ready-pulse 1.4s ease-in-out infinite;
+  cursor: pointer;
+}
+@keyframes magia-cost-ready-pulse {
+  0%, 100% { box-shadow: 0 0 0 2px rgba(10,6,18,0.9), 0 0 20px rgba(255,215,0,0.5); }
+  50%      { box-shadow: 0 0 0 2px rgba(10,6,18,0.9), 0 0 34px rgba(255,215,0,0.9); }
+}
+
 /* Phase 7-B-2: fillBattle phase — highlight wall slots with cards as tappable */
 .fill-battle-active #player-wall .wall-slot:has(.card) {
   cursor: pointer;

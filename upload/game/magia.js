@@ -181,15 +181,28 @@ export function isMagiaBlocked(def) {
  * Execute a magia effect.
  * @param {object} def        - MAGIA_DEF entry
  * @param {object|null} target - For needsTarget magias: the enemy card object chosen by the player
+ * @param {string} side       - 'player' | 'cpu' — who is using the magia
+ * @param {number[]|null} paidIndices - Player-chosen hand indices to pay the cost with.
+ *   When it holds exactly `handCost` valid, distinct indices, only those cards are
+ *   discarded. Otherwise (null, omitted, wrong count, invalid index) the cost falls
+ *   back to discarding the last N hand cards, as before. straight (handCost null)
+ *   always discards the whole hand and ignores paidIndices.
  */
-// side: 'player' | 'cpu' — who is using the magia
-export function executeMagia(def, target = null, side = 'player') {
+export function executeMagia(def, target = null, side = 'player', paidIndices = null) {
   const self  = GameState[side];
   const enemy = GameState[side === 'player' ? 'cpu' : 'player'];
 
   // Pay hand cost
   const cost = def.handCost === null ? self.hand.length : def.handCost;
-  self.discard.push(...self.hand.splice(self.hand.length - cost, cost));
+  const chosen = _validPaidIndices(paidIndices, cost, self.hand.length);
+  if (chosen) {
+    // Descending order so earlier splices don't shift later indices.
+    const paid = chosen.map(i => self.hand[i]);
+    chosen.forEach(i => self.hand.splice(i, 1));
+    self.discard.push(...paid);
+  } else {
+    self.discard.push(...self.hand.splice(self.hand.length - cost, cost));
+  }
 
   switch (def.id) {
     case 'one_pair':
@@ -232,6 +245,23 @@ export function executeMagia(def, target = null, side = 'player') {
 }
 
 // ── Internal helpers ───────────────────────────────────────────────────────
+
+/**
+ * Validate a player-chosen cost payment: exactly `cost` distinct integer
+ * indices inside [0, handLength). Returns the indices sorted descending
+ * (safe splice order) or null when the choice is unusable → caller falls
+ * back to discarding the last N hand cards.
+ */
+function _validPaidIndices(paidIndices, cost, handLength) {
+  if (!Array.isArray(paidIndices) || paidIndices.length !== cost) return null;
+  if (cost === 0) return null;
+  const uniq = new Set(paidIndices);
+  if (uniq.size !== cost) return null;
+  for (const i of paidIndices) {
+    if (!Number.isInteger(i) || i < 0 || i >= handLength) return null;
+  }
+  return [...paidIndices].sort((a, b) => b - a);
+}
 
 function _destroyAndFill(target, cpu) {
   if (cpu.battle === target) {
