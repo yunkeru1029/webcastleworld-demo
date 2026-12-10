@@ -62,7 +62,8 @@ const isBasic = (elem) => BASIC_ELEMS.includes(elem);
 // activate MAGIA — they are battle-advantage cards instead). Straight needs
 // all five elements, so it keeps light/dark. Magias blocked by the
 // "same effect cannot be used next turn" rule are skipped.
-function cpuFindMagia() {
+// Exported for the parity test: every candidate must pass its own def.check.
+export function cpuFindMagia() {
   const faceUp = GameState.cpu.wall.filter(c => c && c.faceUp);
   if (faceUp.length < 2) return [];
 
