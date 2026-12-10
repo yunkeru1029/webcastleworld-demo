@@ -1,5 +1,29 @@
 import { GameState } from './state.js';
 
+// ── ★★ (lv2) ────────────────────────────────────────────────────────────
+// Cards carry no level field; lv2 is marked only by the image file name
+// ('cards/fire-lv2-01.png') — the same rule card-detail.js uses for display.
+// A lv2 card's own random-roll upper limit doubles (rulebook 「lv2のカードの扱い」).
+export function isLv2Card(card) {
+  if (!card) return false;
+  if (card.level === 2) return true;
+  return typeof card.image === 'string' && card.image.includes('-lv2-');
+}
+
+// Effective roll ranges for a battle, shared with the display so the numbers
+// shown always match the numbers rolled:
+// each side's max = affinity max (100 or 200 by element matchup) × 2 if
+// that side's card is lv2, else × 1.
+// e.g. fire lv2 vs plant lv1 = 400 vs 100; fire lv2 vs water lv1 = 200 vs 200;
+// fire lv2 vs fire lv2 = 200 vs 200; fire lv2 vs light/dark = 200 vs 200.
+export function getBattleMaxes(playerCard, cpuCard) {
+  const base = getAffinity(playerCard?.element, cpuCard?.element);
+  return {
+    playerMax: base.playerMax * (isLv2Card(playerCard) ? 2 : 1),
+    cpuMax:    base.cpuMax    * (isLv2Card(cpuCard)    ? 2 : 1),
+  };
+}
+
 function getAffinity(playerElem, cpuElem) {
   const LIGHT_DARK = ['light', 'dark'];
   const BASIC = ['fire', 'water', 'plant'];
@@ -27,12 +51,14 @@ export function resolveBattle() {
   playerCard.faceUp = true;
   cpuCard.faceUp = true;
 
-  const { playerMax, cpuMax } = getAffinity(playerCard.element, cpuCard.element);
+  const { playerMax, cpuMax } = getBattleMaxes(playerCard, cpuCard);
   const playerRoll = Math.floor(Math.random() * playerMax) + 1;
   const cpuRoll    = Math.floor(Math.random() * cpuMax) + 1;
 
   function releaseCount(loserCard) {
-    return (loserCard.element === 'light' || loserCard.element === 'dark') ? 2 : 1;
+    // Light/dark losers release 2; lv2 fire/water/plant losers release 2 too.
+    if (loserCard.element === 'light' || loserCard.element === 'dark') return 2;
+    return isLv2Card(loserCard) ? 2 : 1;
   }
 
   let outcome;

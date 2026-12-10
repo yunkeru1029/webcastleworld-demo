@@ -1,4 +1,5 @@
 import { getElementEmblemPath } from './outgame.js';
+import { getBattleMaxes } from '../game/battle.js';
 
 const ELEM_META = {
   fire:  { key: 'fire',  en: 'FIRE',  ja: '火' },
@@ -8,13 +9,12 @@ const ELEM_META = {
   dark:  { key: 'dark',  en: 'DARK',  ja: '闇' },
 };
 
-const LIGHT_DARK = ['light', 'dark'];
-const BASIC      = ['fire', 'water', 'plant'];
-const BEATS      = { fire: 'plant', plant: 'water', water: 'fire' };
-
 /**
  * Pure read-only UI helper mirroring the elemental affinity table in game/battle.js.
  * Only inspects cards whose faceUp flag is true so hidden card info is never leaked.
+ * Both-face-up maxes come from game/battle.js getBattleMaxes, so the numbers
+ * shown (affinity badge, battle calc line) always match the numbers rolled
+ * — including the ★★ (lv2) ×2.
  */
 export function getBattleAffinityPreview(playerCard, cpuCard) {
   const pVis = !!(playerCard && playerCard.faceUp);
@@ -41,29 +41,17 @@ export function getBattleAffinityPreview(playerCard, cpuCard) {
     };
   }
 
-  // Both face-up: compute exact advantage status
+  // Both face-up: compute exact advantage status (lv2-aware, same
+  // numbers as the battle itself — see getBattleMaxes in game/battle.js).
   const pElem = playerCard.element;
   const cElem = cpuCard.element;
 
-  let playerMax = 100;
-  let cpuMax    = 100;
-
-  if (LIGHT_DARK.includes(pElem) && BASIC.includes(cElem)) {
-    playerMax = 200; cpuMax = 100;
-  } else if (LIGHT_DARK.includes(cElem) && BASIC.includes(pElem)) {
-    playerMax = 100; cpuMax = 200;
-  } else if (LIGHT_DARK.includes(pElem) && LIGHT_DARK.includes(cElem)) {
-    playerMax = 200; cpuMax = 200;
-  } else if (BEATS[pElem] === cElem) {
-    playerMax = 200; cpuMax = 100;
-  } else if (BEATS[cElem] === pElem) {
-    playerMax = 100; cpuMax = 200;
-  }
+  const { playerMax, cpuMax } = getBattleMaxes(playerCard, cpuCard);
 
   const stateOf = (myMax, oppMax) => {
-    if (myMax === 200 && oppMax === 100) return 'adv';
-    if (myMax === 100 && oppMax === 200) return 'dis';
-    if (myMax === 200 && oppMax === 200) return 'clash';
+    if (myMax > oppMax) return 'adv';
+    if (myMax < oppMax) return 'dis';
+    if (myMax > 100) return 'clash';
     return 'even';
   };
 

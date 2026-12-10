@@ -353,12 +353,24 @@
   }
 
   // game/battle.js
+  function isLv2Card(card) {
+    if (!card) return false;
+    if (card.level === 2) return true;
+    return typeof card.image === "string" && card.image.includes("-lv2-");
+  }
+  function getBattleMaxes(playerCard, cpuCard) {
+    const base = getAffinity(playerCard?.element, cpuCard?.element);
+    return {
+      playerMax: base.playerMax * (isLv2Card(playerCard) ? 2 : 1),
+      cpuMax: base.cpuMax * (isLv2Card(cpuCard) ? 2 : 1)
+    };
+  }
   function getAffinity(playerElem, cpuElem) {
-    const LIGHT_DARK3 = ["light", "dark"];
-    const BASIC3 = ["fire", "water", "plant"];
-    if (LIGHT_DARK3.includes(playerElem) && BASIC3.includes(cpuElem)) return { playerMax: 200, cpuMax: 100 };
-    if (LIGHT_DARK3.includes(cpuElem) && BASIC3.includes(playerElem)) return { playerMax: 100, cpuMax: 200 };
-    if (LIGHT_DARK3.includes(playerElem) && LIGHT_DARK3.includes(cpuElem)) return { playerMax: 200, cpuMax: 200 };
+    const LIGHT_DARK2 = ["light", "dark"];
+    const BASIC2 = ["fire", "water", "plant"];
+    if (LIGHT_DARK2.includes(playerElem) && BASIC2.includes(cpuElem)) return { playerMax: 200, cpuMax: 100 };
+    if (LIGHT_DARK2.includes(cpuElem) && BASIC2.includes(playerElem)) return { playerMax: 100, cpuMax: 200 };
+    if (LIGHT_DARK2.includes(playerElem) && LIGHT_DARK2.includes(cpuElem)) return { playerMax: 200, cpuMax: 200 };
     const beats = { fire: "plant", plant: "water", water: "fire" };
     if (beats[playerElem] === cpuElem) return { playerMax: 200, cpuMax: 100 };
     if (beats[cpuElem] === playerElem) return { playerMax: 100, cpuMax: 200 };
@@ -372,11 +384,12 @@
     if (!playerCard || !cpuCard) return null;
     playerCard.faceUp = true;
     cpuCard.faceUp = true;
-    const { playerMax, cpuMax } = getAffinity(playerCard.element, cpuCard.element);
+    const { playerMax, cpuMax } = getBattleMaxes(playerCard, cpuCard);
     const playerRoll = Math.floor(Math.random() * playerMax) + 1;
     const cpuRoll = Math.floor(Math.random() * cpuMax) + 1;
     function releaseCount(loserCard) {
-      return loserCard.element === "light" || loserCard.element === "dark" ? 2 : 1;
+      if (loserCard.element === "light" || loserCard.element === "dark") return 2;
+      return isLv2Card(loserCard) ? 2 : 1;
     }
     let outcome;
     if (playerRoll > cpuRoll) {
@@ -656,14 +669,10 @@
   function elemLabel(elem) {
     return ELEMENTS[elem]?.label || elem;
   }
-  function getAffinity2(cpuElem, playerElem) {
-    const LIGHT_DARK3 = ["light", "dark"];
-    const BASIC3 = ["fire", "water", "plant"];
-    if (LIGHT_DARK3.includes(cpuElem) && BASIC3.includes(playerElem)) return "favorable";
-    if (LIGHT_DARK3.includes(playerElem) && BASIC3.includes(cpuElem)) return "unfavorable";
-    const beats = { fire: "plant", plant: "water", water: "fire" };
-    if (beats[cpuElem] === playerElem) return "favorable";
-    if (beats[playerElem] === cpuElem) return "unfavorable";
+  function getAffinity2(cpuCard, playerCard) {
+    const { playerMax, cpuMax } = getBattleMaxes(playerCard, cpuCard);
+    if (cpuMax > playerMax) return "favorable";
+    if (cpuMax < playerMax) return "unfavorable";
     return "neutral";
   }
   function getDef(id) {
@@ -760,9 +769,7 @@
   function cpuDecidePostActionMagia() {
     const cpu = GameState.cpu;
     const player = GameState.player;
-    const cpuElem = cpu.battle?.element ?? null;
-    const playerElem = player.battle?.faceUp ? player.battle.element : null;
-    const affinity = cpuElem && playerElem ? getAffinity2(cpuElem, playerElem) : "neutral";
+    const affinity = cpu.battle && player.battle?.faceUp ? getAffinity2(cpu.battle, player.battle) : "neutral";
     const HIGH_VALUE = ["five_card", "four_card", "full_house", "straight"];
     for (const { def, cards } of cpuFindMagia()) {
       if (!HIGH_VALUE.includes(def.id)) continue;
@@ -787,12 +794,12 @@
     }
     return null;
   }
-  function findSwapCandidate(playerElem) {
-    if (!playerElem) return null;
+  function findSwapCandidate(playerCard) {
+    if (!playerCard) return null;
     const diff = getCpuDifficulty();
     const scored = GameState.cpu.wall.map((c, i) => ({ c, i })).filter((x) => x.c);
     const good = scored.filter(({ c }) => {
-      const a = getAffinity2(c.element, playerElem);
+      const a = getAffinity2(c, playerCard);
       return a === "favorable" || diff.id === "general" && a === "neutral";
     });
     if (good.length === 0) return null;
@@ -875,9 +882,7 @@
     const cpu = GameState.cpu;
     const player = GameState.player;
     const diff = getCpuDifficulty();
-    const cpuElem = cpu.battle?.element ?? null;
-    const playerElem = player.battle?.faceUp ? player.battle.element : null;
-    const affinity = cpuElem && playerElem ? getAffinity2(cpuElem, playerElem) : "neutral";
+    const affinity = cpu.battle && player.battle?.faceUp ? getAffinity2(cpu.battle, player.battle) : "neutral";
     const setup = findBigBangSetup();
     if (setup) {
       return { magia: null, action: setup, shouldBattle: false };
@@ -889,7 +894,7 @@
       shouldBattle = true;
     } else if (affinity === "unfavorable") {
       if (cpu.battle && player.battle && Math.random() < diff.swap32) {
-        const swapIdx = findSwapCandidate(playerElem);
+        const swapIdx = findSwapCandidate(player.battle);
         if (swapIdx !== null) {
           return { magia, action: { type: "3-2", index: swapIdx }, shouldBattle: false };
         }
@@ -1428,7 +1433,7 @@
       const notes = document.createElement("div");
       notes.className = "deck-notes";
       const u = SessionState.lv2Unlocked;
-      notes.innerHTML = `<div class="deck-note"><span class="deck-note-q">\u5149\u30FB\u95C7\u306E MAX 5 \u3068\u306F\uFF1F</span>\u5149\u3068\u95C7\u306F\u6700\u521D 5 \u679A\u307E\u3067\u3057\u304B\u5165\u308C\u3089\u308C\u307E\u305B\u3093\u3002\u52DD\u5229\u5831\u916C\u3067\u4E0A\u9650\u304C 1 \u305A\u3064\u4E0A\u304C\u308A\u3001\u6700\u5927 10 \u679A\u307E\u3067\u5165\u308C\u3089\u308C\u307E\u3059\u3002\uFF08\u73FE\u5728\uFF1A\u5149 MAX ${SessionState.lightMax} \uFF0F \u95C7 MAX ${SessionState.darkMax}\uFF09</div><div class="deck-note"><span class="deck-note-q">\u2605\u2605\u30AB\u30FC\u30C9\u3068\u306F\uFF1F</span>\u706B\u30FB\u6C34\u30FB\u8349\u306E\u7279\u5225\u306A\u30AB\u30FC\u30C9\u3002\u52DD\u5229\u5831\u916C\u3067 1 \u7A2E\u305A\u3064\u89E3\u653E\u3055\u308C\u307E\u3059\u3002\u89E3\u653E\u6E08\u307F\uFF1A\u706B ${u.fire || 0}/1 \u30FB \u6C34 ${u.water || 0}/2 \u30FB \u8349 ${u.plant || 0}/4</div><div class="deck-note deck-note-tip">\u30AB\u30FC\u30C9\u306E\u7D75\u3092\u30BF\u30C3\u30D7\u3059\u308B\u3068\u5927\u304D\u304F\u8868\u793A\u3067\u304D\u307E\u3059\u3002</div>`;
+      notes.innerHTML = `<div class="deck-note"><span class="deck-note-q">\u5149\u30FB\u95C7\u306E MAX 5 \u3068\u306F\uFF1F</span>\u5149\u3068\u95C7\u306F\u6700\u521D 5 \u679A\u307E\u3067\u3057\u304B\u5165\u308C\u3089\u308C\u307E\u305B\u3093\u3002\u52DD\u5229\u5831\u916C\u3067\u4E0A\u9650\u304C 1 \u305A\u3064\u4E0A\u304C\u308A\u3001\u6700\u5927 10 \u679A\u307E\u3067\u5165\u308C\u3089\u308C\u307E\u3059\u3002\uFF08\u73FE\u5728\uFF1A\u5149 MAX ${SessionState.lightMax} \uFF0F \u95C7 MAX ${SessionState.darkMax}\uFF09</div><div class="deck-note"><span class="deck-note-q">\u2605\u2605\u30AB\u30FC\u30C9\u3068\u306F\uFF1F</span>\u706B\u30FB\u6C34\u30FB\u8349\u306E\u7279\u5225\u306A\u30AB\u30FC\u30C9\u3002\u52DD\u5229\u5831\u916C\u3067 1 \u7A2E\u305A\u3064\u89E3\u653E\u3055\u308C\u307E\u3059\u3002\u30D0\u30C8\u30EB\u3067\u306F\u4E71\u6570\u306E\u4E0A\u9650\u304C 2 \u500D\u306B\u306A\u308A\u3001\u8CA0\u3051\u305F\u3068\u304D\u76F8\u624B\u306F 2 \u679A\u30EA\u30EA\u30FC\u30B9\u3057\u307E\u3059\u3002\u89E3\u653E\u6E08\u307F\uFF1A\u706B ${u.fire || 0}/1 \u30FB \u6C34 ${u.water || 0}/2 \u30FB \u8349 ${u.plant || 0}/4</div><div class="deck-note deck-note-tip">\u30AB\u30FC\u30C9\u306E\u7D75\u3092\u30BF\u30C3\u30D7\u3059\u308B\u3068\u5927\u304D\u304F\u8868\u793A\u3067\u304D\u307E\u3059\u3002</div>`;
       startBtnEl.insertAdjacentElement("beforebegin", notes);
     }
   }
@@ -1444,9 +1449,6 @@
     light: { key: "light", en: "LIGHT", ja: "\u5149" },
     dark: { key: "dark", en: "DARK", ja: "\u95C7" }
   };
-  var LIGHT_DARK = ["light", "dark"];
-  var BASIC = ["fire", "water", "plant"];
-  var BEATS = { fire: "plant", plant: "water", water: "fire" };
   function getBattleAffinityPreview(playerCard, cpuCard) {
     const pVis = !!(playerCard && playerCard.faceUp);
     const cVis = !!(cpuCard && cpuCard.faceUp);
@@ -1470,28 +1472,11 @@
     }
     const pElem = playerCard.element;
     const cElem = cpuCard.element;
-    let playerMax = 100;
-    let cpuMax = 100;
-    if (LIGHT_DARK.includes(pElem) && BASIC.includes(cElem)) {
-      playerMax = 200;
-      cpuMax = 100;
-    } else if (LIGHT_DARK.includes(cElem) && BASIC.includes(pElem)) {
-      playerMax = 100;
-      cpuMax = 200;
-    } else if (LIGHT_DARK.includes(pElem) && LIGHT_DARK.includes(cElem)) {
-      playerMax = 200;
-      cpuMax = 200;
-    } else if (BEATS[pElem] === cElem) {
-      playerMax = 200;
-      cpuMax = 100;
-    } else if (BEATS[cElem] === pElem) {
-      playerMax = 100;
-      cpuMax = 200;
-    }
+    const { playerMax, cpuMax } = getBattleMaxes(playerCard, cpuCard);
     const stateOf = (myMax, oppMax) => {
-      if (myMax === 200 && oppMax === 100) return "adv";
-      if (myMax === 100 && oppMax === 200) return "dis";
-      if (myMax === 200 && oppMax === 200) return "clash";
+      if (myMax > oppMax) return "adv";
+      if (myMax < oppMax) return "dis";
+      if (myMax > 100) return "clash";
       return "even";
     };
     return {
@@ -4018,9 +4003,9 @@
   }
 
   // ui/vfx-bridge.js
-  var LIGHT_DARK2 = ["light", "dark"];
-  var BASIC2 = ["fire", "water", "plant"];
-  var BEATS2 = { fire: "plant", plant: "water", water: "fire" };
+  var LIGHT_DARK = ["light", "dark"];
+  var BASIC = ["fire", "water", "plant"];
+  var BEATS = { fire: "plant", plant: "water", water: "fire" };
   var prevSnap = null;
   var pendingMagiaCast = null;
   function getMagiaDefById(id) {
@@ -4115,11 +4100,11 @@
     };
   }
   function computeBattleMaxes(playerElem, cpuElem) {
-    if (LIGHT_DARK2.includes(playerElem) && BASIC2.includes(cpuElem)) return { playerMax: 200, cpuMax: 100 };
-    if (LIGHT_DARK2.includes(cpuElem) && BASIC2.includes(playerElem)) return { playerMax: 100, cpuMax: 200 };
-    if (LIGHT_DARK2.includes(playerElem) && LIGHT_DARK2.includes(cpuElem)) return { playerMax: 200, cpuMax: 200 };
-    if (BEATS2[playerElem] === cpuElem) return { playerMax: 200, cpuMax: 100 };
-    if (BEATS2[cpuElem] === playerElem) return { playerMax: 100, cpuMax: 200 };
+    if (LIGHT_DARK.includes(playerElem) && BASIC.includes(cpuElem)) return { playerMax: 200, cpuMax: 100 };
+    if (LIGHT_DARK.includes(cpuElem) && BASIC.includes(playerElem)) return { playerMax: 100, cpuMax: 200 };
+    if (LIGHT_DARK.includes(playerElem) && LIGHT_DARK.includes(cpuElem)) return { playerMax: 200, cpuMax: 200 };
+    if (BEATS[playerElem] === cpuElem) return { playerMax: 200, cpuMax: 100 };
+    if (BEATS[cpuElem] === playerElem) return { playerMax: 100, cpuMax: 200 };
     return { playerMax: 100, cpuMax: 100 };
   }
   function inferWallIndicesForMagia(wall, magiaId) {
@@ -5772,8 +5757,8 @@
     }
     if (!pCard || !cCard) return null;
     const affinity = getBattleAffinityPreview(pCard, cCard);
-    const loserElem = outcome === "player" ? cCard.element : outcome === "cpu" ? pCard.element : null;
-    const release = outcome === "draw" ? 0 : loserElem === "light" || loserElem === "dark" ? 2 : 1;
+    const loserCard = outcome === "player" ? cCard : outcome === "cpu" ? pCard : null;
+    const release = outcome === "draw" ? 0 : loserCard.element === "light" || loserCard.element === "dark" || isLv2Card(loserCard) ? 2 : 1;
     return {
       pElem: pCard.element,
       cElem: cCard.element,

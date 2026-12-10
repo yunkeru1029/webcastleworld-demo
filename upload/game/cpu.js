@@ -1,5 +1,6 @@
 import { GameState, ELEMENTS } from './state.js';
 import { MAGIA_DEFS, canAffordMagia, executeMagia } from './magia.js';
+import { getBattleMaxes } from './battle.js';
 
 // ── CPU difficulty (Batch 3, item A) ───────────────────────────────────────
 // 傭兵：今の CPU より少し弱く、MAGIA はめったに使わない。初心者向け。
@@ -40,14 +41,13 @@ export function getCpuDifficultyId() { return cpuDifficultyId; }
 function elemLabel(elem) { return ELEMENTS[elem]?.label || elem; }
 
 // ── Affinity ───────────────────────────────────────────────────────────────
-function getAffinity(cpuElem, playerElem) {
-  const LIGHT_DARK = ['light', 'dark'];
-  const BASIC = ['fire', 'water', 'plant'];
-  if (LIGHT_DARK.includes(cpuElem) && BASIC.includes(playerElem))  return 'favorable';
-  if (LIGHT_DARK.includes(playerElem) && BASIC.includes(cpuElem))  return 'unfavorable';
-  const beats = { fire: 'plant', plant: 'water', water: 'fire' };
-  if (beats[cpuElem] === playerElem) return 'favorable';
-  if (beats[playerElem] === cpuElem) return 'unfavorable';
+// Matchup reading from the CPU's side, lv2-aware: compare the effective
+// roll maxes (same ×2 rule as game/battle.js getBattleMaxes). Our max
+// higher → favorable, lower → unfavorable, equal → neutral.
+function getAffinity(cpuCard, playerCard) {
+  const { playerMax, cpuMax } = getBattleMaxes(playerCard, cpuCard);
+  if (cpuMax > playerMax) return 'favorable';
+  if (cpuMax < playerMax) return 'unfavorable';
   return 'neutral';
 }
 
@@ -205,9 +205,8 @@ function cpuPickMagia(affinity) {
 export function cpuDecidePostActionMagia() {
   const cpu = GameState.cpu;
   const player = GameState.player;
-  const cpuElem = cpu.battle?.element ?? null;
-  const playerElem = player.battle?.faceUp ? player.battle.element : null;
-  const affinity = cpuElem && playerElem ? getAffinity(cpuElem, playerElem) : 'neutral';
+  const affinity = cpu.battle && player.battle?.faceUp
+    ? getAffinity(cpu.battle, player.battle) : 'neutral';
   const HIGH_VALUE = ['five_card', 'four_card', 'full_house', 'straight'];
   for (const { def, cards } of cpuFindMagia()) {
     if (!HIGH_VALUE.includes(def.id)) continue;
@@ -251,14 +250,14 @@ function cpuChooseTarget(def, affinity) {
 // Swap candidate: a wall card worth moving into battle against the player's
 // face-up battle card. Prefers favorable cards; general also accepts neutral.
 // Prefers face-up cards (known good) over face-down ones.
-function findSwapCandidate(playerElem) {
-  if (!playerElem) return null;
+function findSwapCandidate(playerCard) {
+  if (!playerCard) return null;
   const diff = getCpuDifficulty();
   const scored = GameState.cpu.wall
     .map((c, i) => ({ c, i }))
     .filter(x => x.c);
   const good = scored.filter(({ c }) => {
-    const a = getAffinity(c.element, playerElem);
+    const a = getAffinity(c, playerCard);
     return a === 'favorable' || (diff.id === 'general' && a === 'neutral');
   });
   if (good.length === 0) return null;
@@ -390,10 +389,8 @@ export function cpuDecide() {
   const player = GameState.player;
   const diff   = getCpuDifficulty();
 
-  const cpuElem    = cpu.battle?.element ?? null;
-  const playerElem = player.battle?.faceUp ? player.battle.element : null;
-  const affinity   = cpuElem && playerElem
-    ? getAffinity(cpuElem, playerElem) : 'neutral';
+  const affinity   = cpu.battle && player.battle?.faceUp
+    ? getAffinity(cpu.battle, player.battle) : 'neutral';
 
   // ── Big Bang setup first ────────────────────────────────────────
   // If Castle Big Bang is one placement/flip away, do that instead of
@@ -423,7 +420,7 @@ export function cpuDecide() {
   } else if (affinity === 'unfavorable') {
     // 3-2: swap the bad battle card out for a better wall card
     if (cpu.battle && player.battle && Math.random() < diff.swap32) {
-      const swapIdx = findSwapCandidate(playerElem);
+      const swapIdx = findSwapCandidate(player.battle);
       if (swapIdx !== null) {
         return { magia, action: { type: '3-2', index: swapIdx }, shouldBattle: false };
       }
