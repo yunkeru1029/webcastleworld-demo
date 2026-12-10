@@ -1260,8 +1260,8 @@
     fire: "cards/fire-lv1-01.png",
     water: "cards/water-lv1-01.png",
     plant: "cards/plant-lv1-01.png",
-    light: "cards/light-01.png",
-    dark: "cards/dark-03.png"
+    light: "cards/light-02.png",
+    dark: "cards/dark-01.png"
   };
   var LV2_PREVIEW_CARD = {
     fire: "cards/fire-lv2-01.png",
@@ -6435,7 +6435,7 @@
         sub: `\u5149\u306E\u4E0A\u9650: ${SessionState.lightMax} \u2192 ${SessionState.lightMax + 1}`,
         badge: "LIGHT BLESSING",
         element: "light",
-        imgSrc: "cards/light-01.png",
+        imgSrc: "cards/light-02.png",
         onClick: () => {
           SessionState.applyRewardLight();
           goToDeckBuilder();
@@ -6448,7 +6448,7 @@
         sub: `\u95C7\u306E\u4E0A\u9650: ${SessionState.darkMax} \u2192 ${SessionState.darkMax + 1}`,
         badge: "DARK BLESSING",
         element: "dark",
-        imgSrc: "cards/dark-03.png",
+        imgSrc: "cards/dark-01.png",
         onClick: () => {
           SessionState.applyRewardDark();
           goToDeckBuilder();

@@ -8,8 +8,8 @@ const ELEM_PREVIEW_CARD = {
   fire:  'cards/fire-lv1-01.png',
   water: 'cards/water-lv1-01.png',
   plant: 'cards/plant-lv1-01.png',
-  light: 'cards/light-01.png',
-  dark:  'cards/dark-03.png',
+  light: 'cards/light-02.png',
+  dark:  'cards/dark-01.png',
 };
 
 const LV2_PREVIEW_CARD = {

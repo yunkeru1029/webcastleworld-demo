@@ -1408,7 +1408,7 @@ function showReward() {
       sub: `光の上限: ${SessionState.lightMax} → ${SessionState.lightMax + 1}`,
       badge: 'LIGHT BLESSING',
       element: 'light',
-      imgSrc: 'cards/light-01.png',
+      imgSrc: 'cards/light-02.png',
       onClick: () => { SessionState.applyRewardLight(); goToDeckBuilder(); },
     });
   }
@@ -1419,7 +1419,7 @@ function showReward() {
       sub: `闇の上限: ${SessionState.darkMax} → ${SessionState.darkMax + 1}`,
       badge: 'DARK BLESSING',
       element: 'dark',
-      imgSrc: 'cards/dark-03.png',
+      imgSrc: 'cards/dark-01.png',
       onClick: () => { SessionState.applyRewardDark(); goToDeckBuilder(); },
     });
   }
