@@ -187,7 +187,9 @@ function onMagiaTargetSelected(card) {
   BattleLog.add(`CASTLE MAGIA「${def.name}（${def.effectName}）」を発動！`, 'player');
   magiaTargetMode = null;
   clearMagiaSelection();
-  endPlayerTurn();
+  // MAGIA はアクションに含まれない（1ターン1回まで）。ターンは終わらせず、
+  // そのままアクションフェーズに戻る — この後バトル宣言や 3-1/3-2/3-3 もできる。
+  renderBoard();
 }
 
 function getMagiaFromSelected() {
@@ -235,7 +237,9 @@ function setupMagiaBtn(btnEl, def, compact = false) {
       executeMagia(def);
       BattleLog.add(`CASTLE MAGIA「${def.name}（${def.effectName}）」を発動！`, 'player');
       clearMagiaSelection();
-      endPlayerTurn();
+      // MAGIA はアクションに含まれない（1ターン1回まで）。ターンは終わらせず、
+      // そのままアクションフェーズに戻る — この後バトル宣言や 3-1/3-2/3-3 もできる。
+      renderBoard();
     };
   }
 }

@@ -5416,7 +5416,7 @@
     BattleLog.add(`CASTLE MAGIA\u300C${def.name}\uFF08${def.effectName}\uFF09\u300D\u3092\u767A\u52D5\uFF01`, "player");
     magiaTargetMode = null;
     clearMagiaSelection();
-    endPlayerTurn();
+    renderBoard();
   }
   function getMagiaOptionsFromSelected() {
     if (magiaSelected.size === 0) return [];
@@ -5455,7 +5455,7 @@
         executeMagia(def);
         BattleLog.add(`CASTLE MAGIA\u300C${def.name}\uFF08${def.effectName}\uFF09\u300D\u3092\u767A\u52D5\uFF01`, "player");
         clearMagiaSelection();
-        endPlayerTurn();
+        renderBoard();
       };
     }
   }
