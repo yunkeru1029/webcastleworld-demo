@@ -5797,10 +5797,11 @@ html, body {
   .boss-stage-overlay::after { animation: none; }
 }
 
-/* Boss stage: chaotic darkness over the board. Three motions at once:
-   a slowly rotating conic swirl (edges only, center stays readable),
-   drifting dark red/purple blobs, and a slow whole-overlay breathe.
-   pointer-events:none so it never blocks play. */
+/* Boss stage: hell ruined-castle image + chaotic darkness over the board.
+   The image is the bottom layer; a dark tint keeps cards readable, then
+   the vignette/blobs, the rotating conic swirl (::before) and the drifting
+   blobs (::after) animate on top of it. Boss mode only (game-board.boss-mode);
+   normal battles keep the regular background. pointer-events:none. */
 .boss-stage-overlay { display: none; }
 .game-board.boss-mode .boss-stage-overlay {
   display: block;
@@ -5812,7 +5813,9 @@ html, body {
     radial-gradient(ellipse 120% 90% at 50% 50%, transparent 46%, rgba(8, 0, 4, 0.72) 100%),
     radial-gradient(ellipse 55% 38% at 18% 14%, rgba(96, 0, 24, 0.20), transparent 70%),
     radial-gradient(ellipse 55% 38% at 84% 86%, rgba(48, 0, 72, 0.22), transparent 70%),
-    radial-gradient(ellipse 40% 30% at 78% 12%, rgba(0, 0, 0, 0.5), transparent 70%);
+    radial-gradient(ellipse 40% 30% at 78% 12%, rgba(0, 0, 0, 0.5), transparent 70%),
+    linear-gradient(rgba(6, 0, 0, 0.42), rgba(6, 0, 0, 0.42)),
+    url('metadeta/boss-hell-castle.jpg') center / cover no-repeat;
   animation: boss-chaos-breathe 7s ease-in-out infinite;
 }
 .game-board.boss-mode .boss-stage-overlay::before {
