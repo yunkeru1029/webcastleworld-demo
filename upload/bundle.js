@@ -4802,10 +4802,12 @@
   // ui/sound.js
   var STORAGE_KEY = "wcw_audio_settings_v1";
   var DEFAULT_BGM_SRC = "audio/Haunted Castle Waltz.mp3";
+  var BOSS_BGM_SRC = "audio/boss_battle.mp3";
   var BGM_SCENES = {
     title: { src: DEFAULT_BGM_SRC, loop: true, gain: 0.72 },
     deck: { src: DEFAULT_BGM_SRC, loop: true, gain: 0.72 },
     battle: { src: DEFAULT_BGM_SRC, loop: true, gain: 0.92 },
+    boss_battle: { src: BOSS_BGM_SRC, loop: true, gain: 0.92 },
     win: { src: DEFAULT_BGM_SRC, loop: true, gain: 0.68, duckTo: 0.3, duckMs: 1700, jingle: "result_win" },
     lose: { src: DEFAULT_BGM_SRC, loop: true, gain: 0.56, duckTo: 0.24, duckMs: 2400, jingle: "result_lose" },
     reward: { src: DEFAULT_BGM_SRC, loop: true, gain: 0.74 },
@@ -4975,7 +4977,6 @@
     bgmFadeRaf = requestAnimationFrame(step);
   }
   function startOrUpdateBgm(fadeMs = 500) {
-    if (bossAmbientNodes) return;
     const cfg = BGM_SCENES[currentScene] || BGM_SCENES.title;
     currentSceneGain = cfg.gain ?? 0.75;
     if (!unlocked || brokenSrcs.has(cfg.src)) return;
@@ -5061,186 +5062,6 @@
       }
     }, holdMs);
   }
-  var bossAudioCtx = null;
-  var bossAmbientNodes = null;
-  var bossAmbientWantOn = false;
-  var bossAmbientStopTimer = null;
-  var bossResumeListenerInstalled = false;
-  function bossAmbientTargetGain() {
-    if (settings.muted) return 0;
-    return clamp01(0.45 * settings.bgmVolume);
-  }
-  function ensureBossContextRunning() {
-    if (!bossAudioCtx) return;
-    if (bossAudioCtx.state === "running") return;
-    bossAudioCtx.resume().catch(() => {
-    });
-    if (!bossResumeListenerInstalled) {
-      bossResumeListenerInstalled = true;
-      const tryResume = () => {
-        if (bossAudioCtx && bossAmbientWantOn && !settings.muted) {
-          bossAudioCtx.resume().catch(() => {
-          });
-        }
-      };
-      window.addEventListener("pointerdown", tryResume, { passive: true });
-      window.addEventListener("keydown", tryResume);
-    }
-  }
-  function startBossAmbient() {
-    if (bossAmbientNodes) return true;
-    if (typeof window === "undefined") return false;
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return false;
-    try {
-      if (!bossAudioCtx) bossAudioCtx = new AC();
-      const ctx = bossAudioCtx;
-      ensureBossContextRunning();
-      const master = ctx.createGain();
-      master.gain.value = 0;
-      master.connect(ctx.destination);
-      const filter = ctx.createBiquadFilter();
-      filter.type = "lowpass";
-      filter.frequency.value = 900;
-      filter.Q.value = 0.8;
-      filter.connect(master);
-      const mkVoice = (type, freq, gainVal, detune = 0) => {
-        const osc = ctx.createOscillator();
-        osc.type = type;
-        osc.frequency.value = freq;
-        osc.detune.value = detune;
-        const g = ctx.createGain();
-        g.gain.value = gainVal;
-        osc.connect(g);
-        g.connect(filter);
-        osc.start();
-        return { osc, gain: g };
-      };
-      const voices = [
-        mkVoice("sine", 55, 0.5),
-        // A1 — root drone (sub, headphones/desktop)
-        mkVoice("sine", 58.27, 0.34),
-        // Bb1 — semitone dissonance (sub)
-        mkVoice("sine", 77.78, 0.16),
-        // Eb2 — tritone darkness (sub)
-        mkVoice("sawtooth", 110, 0.22, 5),
-        // A2, slightly detuned — harmonics carry the pitch on small speakers
-        mkVoice("triangle", 220, 0.2),
-        // A3 — audible root octave
-        mkVoice("triangle", 233.08, 0.14),
-        // Bb3 — semitone clash, one octave up (audible dissonance)
-        mkVoice("triangle", 155.56, 0.12)
-        // Eb3 — tritone, one octave up (audible darkness)
-      ];
-      const filterLfo = ctx.createOscillator();
-      filterLfo.type = "sine";
-      filterLfo.frequency.value = 0.05;
-      const filterLfoGain = ctx.createGain();
-      filterLfoGain.gain.value = 250;
-      filterLfo.connect(filterLfoGain);
-      filterLfoGain.connect(filter.frequency);
-      filterLfo.start();
-      const target = bossAmbientTargetGain();
-      const swellLfo = ctx.createOscillator();
-      swellLfo.type = "sine";
-      swellLfo.frequency.value = 0.07;
-      const swellGain = ctx.createGain();
-      swellGain.gain.value = target * 0.35;
-      swellLfo.connect(swellGain);
-      swellGain.connect(master.gain);
-      swellLfo.start();
-      const beatLfo = ctx.createOscillator();
-      beatLfo.type = "sine";
-      beatLfo.frequency.value = 0.11;
-      const beatGain = ctx.createGain();
-      beatGain.gain.value = 0.1;
-      beatLfo.connect(beatGain);
-      beatGain.connect(voices[1].gain.gain);
-      beatLfo.start();
-      bossAmbientNodes = { master, swellGain, voices, lfos: [filterLfo, swellLfo, beatLfo] };
-      master.gain.setTargetAtTime(target, ctx.currentTime, 0.6);
-      return true;
-    } catch (_) {
-      bossAmbientNodes = null;
-      return false;
-    }
-  }
-  function stopBossAmbient(fadeMs = 700) {
-    if (bossAmbientStopTimer) {
-      clearTimeout(bossAmbientStopTimer);
-      bossAmbientStopTimer = null;
-    }
-    if (!bossAmbientNodes || !bossAudioCtx) return;
-    const nodes = bossAmbientNodes;
-    bossAmbientNodes = null;
-    const ctx = bossAudioCtx;
-    try {
-      nodes.master.gain.setTargetAtTime(0, ctx.currentTime, Math.max(0.1, fadeMs / 1e3 / 3));
-    } catch (_) {
-    }
-    bossAmbientStopTimer = setTimeout(() => {
-      bossAmbientStopTimer = null;
-      try {
-        nodes.voices.forEach((v) => {
-          try {
-            v.osc.stop();
-          } catch (_) {
-          }
-        });
-        nodes.lfos.forEach((o) => {
-          try {
-            o.stop();
-          } catch (_) {
-          }
-        });
-        nodes.master.disconnect();
-      } catch (_) {
-      }
-    }, fadeMs + 120);
-  }
-  function syncBossAmbientGain() {
-    if (!bossAmbientNodes || !bossAudioCtx) return;
-    const target = bossAmbientTargetGain();
-    bossAmbientNodes.master.gain.setTargetAtTime(target, bossAudioCtx.currentTime, 0.25);
-    bossAmbientNodes.swellGain.gain.setTargetAtTime(target * 0.35, bossAudioCtx.currentTime, 0.25);
-  }
-  function syncBossAmbient() {
-    if (!bossAmbientWantOn) return;
-    if (settings.muted || document.hidden) {
-      if (bossAmbientNodes) stopBossAmbient(150);
-      if (bossAudioCtx && bossAudioCtx.state === "running") {
-        bossAudioCtx.suspend().catch(() => {
-        });
-      }
-      return;
-    }
-    if (bossAmbientNodes) {
-      if (bossAudioCtx.state === "suspended") bossAudioCtx.resume().catch(() => {
-      });
-      syncBossAmbientGain();
-    } else {
-      setBossAmbient(true);
-    }
-  }
-  function setBossAmbient(on) {
-    bossAmbientWantOn = !!on;
-    if (bossAmbientWantOn) {
-      if (settings.muted || document.hidden) return;
-      if (startBossAmbient()) {
-        if (activeBgm?.audio && !activeBgm.audio.paused) {
-          const bgm = activeBgm.audio;
-          rampBgmVolume(0, 250, () => {
-            try {
-              if (activeBgm?.audio === bgm) bgm.pause();
-            } catch (_) {
-            }
-          });
-        }
-      }
-    } else {
-      stopBossAmbient(700);
-    }
-  }
   function playSE(key, opts = {}) {
     const def = SE_MANIFEST[key];
     if (!def) return false;
@@ -5320,7 +5141,6 @@
     if (unlocked) {
       startOrUpdateBgm(120);
     }
-    syncBossAmbientGain();
     notifyAudioUI();
   }
   function setSeVolume(value) {
@@ -5337,7 +5157,6 @@
     if (unlocked) {
       startOrUpdateBgm(180);
     }
-    syncBossAmbient();
     if (!settings.muted) {
       playSE("ui_click", { ignoreCooldown: true, volume: 0.7 });
     }
@@ -5507,19 +5326,6 @@
     window.addEventListener("keydown", onGesture, { capture: true, passive: true });
     window.addEventListener("touchstart", onGesture, { capture: true, passive: true });
     document.addEventListener("visibilitychange", () => {
-      if (document.hidden) {
-        if (bossAudioCtx && bossAmbientNodes) {
-          bossAudioCtx.suspend().catch(() => {
-          });
-        }
-      } else if (bossAmbientWantOn && !settings.muted) {
-        if (bossAmbientNodes) {
-          if (bossAudioCtx) bossAudioCtx.resume().catch(() => {
-          });
-        } else {
-          setBossAmbient(true);
-        }
-      }
       if (!unlocked || !activeBgm?.audio) return;
       if (document.hidden) {
         try {
@@ -5881,8 +5687,8 @@
   function showScreen(id) {
     document.querySelectorAll(".screen").forEach((s) => s.classList.remove("active"));
     document.getElementById(id).classList.add("active");
-    setBossAmbient(id === "screen-game" && !!GameState.bossMode);
-    const scene = SCREEN_BGM_MAP[id];
+    let scene = SCREEN_BGM_MAP[id];
+    if (id === "screen-game" && GameState.bossMode) scene = "boss_battle";
     if (scene) setBgmScene(scene);
   }
   document.getElementById("game-start-btn").addEventListener("click", () => {

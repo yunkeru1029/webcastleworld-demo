@@ -23,7 +23,7 @@ import {
   emitPostRenderDiff,
   setPendingMagiaCast,
 } from './ui/vfx-bridge.js';
-import { initSoundSystem, setBgmScene, setBossAmbient } from './ui/sound.js';
+import { initSoundSystem, setBgmScene } from './ui/sound.js';
 import { openCardDetail } from './ui/card-detail.js';
 
 // ── Guide mode (Batch 2, item 5) ──────────────────────────────────
@@ -374,13 +374,11 @@ const SCREEN_BGM_MAP = {
 function showScreen(id) {
   document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
   document.getElementById(id).classList.add('active');
-  // Boss dark ambient FIRST: entering the boss battle starts the drone
-  // (and the BGM guard then keeps the normal battle BGM paused), while
-  // leaving the game screen stops the drone so the scene BGM below can
-  // start cleanly. Idempotent — re-showing the game screen (e.g. after
-  // closing how-to) is a no-op while the drone already plays.
-  setBossAmbient(id === 'screen-game' && !!GameState.bossMode);
-  const scene = SCREEN_BGM_MAP[id];
+  // Boss battle uses its own track ('boss_battle'); every other screen
+  // uses the shared scene BGM. Leaving the game screen (win/lose/title)
+  // switches back to the normal BGM automatically via the scene map.
+  let scene = SCREEN_BGM_MAP[id];
+  if (id === 'screen-game' && GameState.bossMode) scene = 'boss_battle';
   if (scene) setBgmScene(scene);
 }
 

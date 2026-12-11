@@ -12,7 +12,7 @@
 import { GameState } from '../upload/game/state.js';
 import { getBattleMaxes, resolveBattle } from '../upload/game/battle.js';
 import { CPU_DIFFICULTIES } from '../upload/game/cpu.js';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 
 const src = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
@@ -143,7 +143,7 @@ const CPU_COUNTS = { fire: 6, water: 6, plant: 6, light: 6, dark: 6 };
 }
 
 // ── (6) Dark rework (2026-12-11): red eye aura removed, black aura /
-// chaotic stage / black battle VFX / synthesized dark ambient ──────────
+// chaotic stage / black battle VFX ────────────────────────────────────
 {
   const mainJs = src('upload/main.js');
   const styleCss = src('upload/style.css');
@@ -161,12 +161,24 @@ const CPU_COUNTS = { fire: 6, water: 6, plant: 6, light: 6, dark: 6 };
   check('dark rework: clash reads boss-mode class', vfxJs.includes("classList.contains('boss-mode')"));
   check('dark rework: victory burst still gold (not blackened)',
     vfxJs.includes('playVictoryBurst') && vfxJs.includes("className = 'vfx-victory-banner'"));
-  check('dark rework: setBossAmbient exported from sound.js',
-    soundJs.includes('export function setBossAmbient'));
-  check('dark rework: dark ambient uses Web Audio API, no audio file',
-    soundJs.includes('AudioContext') && !soundJs.includes('boss.mp3'));
-  check('dark rework: showScreen hooks boss ambient',
-    mainJs.includes("setBossAmbient(id === 'screen-game'"));
+}
+
+// ── (7) Boss BGM track (2026-12-11): synthesized drone replaced by a real
+// composed track file — the drone was too quiet and too monotonous ─────
+{
+  const mainJs = src('upload/main.js');
+  const soundJs = src('upload/ui/sound.js');
+  check('boss track: no synthesized drone remains in sound.js',
+    !soundJs.includes('setBossAmbient') && !soundJs.includes('bossAmbient')
+    && !soundJs.includes('AudioContext'));
+  check('boss track: boss_battle scene uses audio/boss_battle.mp3',
+    soundJs.includes('boss_battle:') && soundJs.includes('audio/boss_battle.mp3'));
+  check('boss track: audio/boss_battle.mp3 exists',
+    existsSync(new URL('../upload/audio/boss_battle.mp3', import.meta.url)));
+  check('boss track: showScreen selects boss_battle in boss mode',
+    mainJs.includes("scene = 'boss_battle'") && mainJs.includes('GameState.bossMode'));
+  check('boss track: no setBossAmbient call remains in main.js',
+    !mainJs.includes('setBossAmbient'));
 }
 
 if (failures === 0) console.log('ALL PASS');
