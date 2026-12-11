@@ -309,9 +309,19 @@ function triggerBgmDuck(duckTo, holdMs) {
 // ── Boss dark ambient (Web Audio API, synthesized — no audio files) ─────
 // Metamore Beast battles only: a low, dissonant drone (A1 + Bb1 semitone
 // clash + a tritone Eb2 + a slightly detuned A2) through a slowly sweeping
-// lowpass filter, with slow gain swells. Quiet by design. It REPLACES the
-// normal battle BGM while active, follows the same mute/volume rules, and
-// stops when leaving the boss battle (see setBossAmbient + showScreen).
+// lowpass filter, with slow gain swells. It REPLACES the normal battle BGM
+// while active, follows the same mute/volume rules, and stops when leaving
+// the boss battle (see setBossAmbient + showScreen).
+//
+// Audibility note (2026-12-11 fix): the first version lived almost entirely
+// below 150 Hz (sines at 55/58/78 Hz, master ~0.08), which phone speakers
+// cannot reproduce — it measured ~99% of its energy under 150 Hz and an
+// audible-band (150 Hz–1 kHz) RMS of only ~0.006, so on a phone it sounded
+// silent even though the context was running. The drone now ALSO carries
+// the same dissonance one octave up (A3/Bb3 semitone clash, Eb3 tritone)
+// plus a fatter sawtooth A2, through a higher lowpass, at a higher master
+// gain, so the pitch and the unease survive on small speakers. The low
+// sub voices stay for headphones / desktop.
 let bossAudioCtx = null;
 let bossAmbientNodes = null; // { master, swellGain, voices, lfos } while sounding
 let bossAmbientWantOn = false;
@@ -320,7 +330,7 @@ let bossResumeListenerInstalled = false;
 
 function bossAmbientTargetGain() {
   if (settings.muted) return 0;
-  return clamp01(0.18 * settings.bgmVolume);
+  return clamp01(0.45 * settings.bgmVolume);
 }
 
 function ensureBossContextRunning() {
@@ -356,7 +366,7 @@ function startBossAmbient() {
 
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.value = 300;
+    filter.frequency.value = 900;
     filter.Q.value = 0.8;
     filter.connect(master);
 
@@ -374,18 +384,21 @@ function startBossAmbient() {
     };
 
     const voices = [
-      mkVoice('sine', 55.00, 0.50),          // A1 — root drone
-      mkVoice('sine', 58.27, 0.34),          // Bb1 — semitone dissonance
-      mkVoice('sine', 77.78, 0.16),          // Eb2 — tritone darkness
-      mkVoice('triangle', 110.00, 0.10, 5),  // A2, slightly detuned shimmer
+      mkVoice('sine', 55.00, 0.50),          // A1 — root drone (sub, headphones/desktop)
+      mkVoice('sine', 58.27, 0.34),          // Bb1 — semitone dissonance (sub)
+      mkVoice('sine', 77.78, 0.16),          // Eb2 — tritone darkness (sub)
+      mkVoice('sawtooth', 110.00, 0.22, 5),  // A2, slightly detuned — harmonics carry the pitch on small speakers
+      mkVoice('triangle', 220.00, 0.20),     // A3 — audible root octave
+      mkVoice('triangle', 233.08, 0.14),     // Bb3 — semitone clash, one octave up (audible dissonance)
+      mkVoice('triangle', 155.56, 0.12),     // Eb3 — tritone, one octave up (audible darkness)
     ];
 
-    // Slow filter sweep: 0.05 Hz LFO, ±140 Hz around 300 Hz.
+    // Slow filter sweep: 0.05 Hz LFO, ±250 Hz around 900 Hz.
     const filterLfo = ctx.createOscillator();
     filterLfo.type = 'sine';
     filterLfo.frequency.value = 0.05;
     const filterLfoGain = ctx.createGain();
-    filterLfoGain.gain.value = 140;
+    filterLfoGain.gain.value = 250;
     filterLfo.connect(filterLfoGain);
     filterLfoGain.connect(filter.frequency);
     filterLfo.start();

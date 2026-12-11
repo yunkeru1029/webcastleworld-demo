@@ -5068,7 +5068,7 @@
   var bossResumeListenerInstalled = false;
   function bossAmbientTargetGain() {
     if (settings.muted) return 0;
-    return clamp01(0.18 * settings.bgmVolume);
+    return clamp01(0.45 * settings.bgmVolume);
   }
   function ensureBossContextRunning() {
     if (!bossAudioCtx) return;
@@ -5101,7 +5101,7 @@
       master.connect(ctx.destination);
       const filter = ctx.createBiquadFilter();
       filter.type = "lowpass";
-      filter.frequency.value = 300;
+      filter.frequency.value = 900;
       filter.Q.value = 0.8;
       filter.connect(master);
       const mkVoice = (type, freq, gainVal, detune = 0) => {
@@ -5118,19 +5118,25 @@
       };
       const voices = [
         mkVoice("sine", 55, 0.5),
-        // A1 — root drone
+        // A1 — root drone (sub, headphones/desktop)
         mkVoice("sine", 58.27, 0.34),
-        // Bb1 — semitone dissonance
+        // Bb1 — semitone dissonance (sub)
         mkVoice("sine", 77.78, 0.16),
-        // Eb2 — tritone darkness
-        mkVoice("triangle", 110, 0.1, 5)
-        // A2, slightly detuned shimmer
+        // Eb2 — tritone darkness (sub)
+        mkVoice("sawtooth", 110, 0.22, 5),
+        // A2, slightly detuned — harmonics carry the pitch on small speakers
+        mkVoice("triangle", 220, 0.2),
+        // A3 — audible root octave
+        mkVoice("triangle", 233.08, 0.14),
+        // Bb3 — semitone clash, one octave up (audible dissonance)
+        mkVoice("triangle", 155.56, 0.12)
+        // Eb3 — tritone, one octave up (audible darkness)
       ];
       const filterLfo = ctx.createOscillator();
       filterLfo.type = "sine";
       filterLfo.frequency.value = 0.05;
       const filterLfoGain = ctx.createGain();
-      filterLfoGain.gain.value = 140;
+      filterLfoGain.gain.value = 250;
       filterLfo.connect(filterLfoGain);
       filterLfoGain.connect(filter.frequency);
       filterLfo.start();
