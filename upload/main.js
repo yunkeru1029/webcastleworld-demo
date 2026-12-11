@@ -49,10 +49,11 @@ function syncGuideToggleBtn() {
 
 // ── Hidden boss "Metamore Beast" ────────────────────────────────────────
 // Secret command on the title screen: press ArrowUp 5 times in a row
-// (PC keyboard) or tap the title crest 5 times (smartphone). Either path
-// unlocks the same challenge; the two inputs share one counter. The
-// unlock persists in localStorage. The boss is deliberately NOT mentioned
-// in How-to (hidden element).
+// (PC keyboard) or click/tap the title logo 5 times — the crest emblem or
+// the big "WebCastleWorld" title text, PC mouse and smartphone alike.
+// Either path unlocks the same challenge; the two inputs share one
+// counter. The unlock persists in localStorage. The boss is deliberately
+// NOT mentioned in How-to (hidden element).
 const BEAST_UNLOCK_KEY = 'wcw-beast-unlocked';
 const BEAST_DEFEATED_KEY = 'wcw-beast-defeated';
 let beastUnlocked = false;
@@ -87,8 +88,12 @@ document.addEventListener('keydown', (e) => {
     beastTapCount = 0;
   }
 });
-const crestWrap = document.querySelector('.title-crest-wrap');
-if (crestWrap) crestWrap.addEventListener('click', registerBeastTap);
+// Logo click (PC mouse + smartphone tap): both the crest emblem and the
+// big "WebCastleWorld" title text count toward the same counter. Other
+// title elements (GAME START, difficulty buttons) are NOT targets.
+document.querySelectorAll('.title-crest-wrap, .title-brand').forEach((el) => {
+  el.addEventListener('click', registerBeastTap);
+});
 
 // ── CPU difficulty (Batch 3, item A) ──────────────────────────────────────
 // 傭兵 / 騎士 / 将軍. Persisted in localStorage; defaults to 騎士.

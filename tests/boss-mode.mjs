@@ -181,5 +181,21 @@ const CPU_COUNTS = { fire: 6, water: 6, plant: 6, light: 6, dark: 6 };
     !mainJs.includes('setBossAmbient'));
 }
 
+// ── (8) Logo click unlock (2026-12-11): PC mouse click on the big
+// "WebCastleWorld" title text counts the same as the crest tap ────────
+{
+  const mainJs = src('upload/main.js');
+  check('logo click: .title-brand is a registerBeastTap click target',
+    mainJs.includes('.title-brand') && mainJs.includes('registerBeastTap'));
+  check('logo click: crest listener still present',
+    mainJs.includes('.title-crest-wrap'));
+  check('logo click: both targets share one querySelectorAll',
+    mainJs.includes("querySelectorAll('.title-crest-wrap, .title-brand')"));
+  check('logo click: ArrowUp keydown path still present',
+    mainJs.includes("e.key === 'ArrowUp'"));
+  check('logo click: GAME START / difficulty are NOT click targets',
+    !mainJs.includes('.title-cta-wrap') && !mainJs.includes('.difficulty-select'));
+}
+
 if (failures === 0) console.log('ALL PASS');
 else { console.log(`${failures} FAILURES`); process.exitCode = 1; }

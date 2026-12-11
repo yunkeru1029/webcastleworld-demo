@@ -5489,8 +5489,9 @@
       beastTapCount = 0;
     }
   });
-  var crestWrap = document.querySelector(".title-crest-wrap");
-  if (crestWrap) crestWrap.addEventListener("click", registerBeastTap);
+  document.querySelectorAll(".title-crest-wrap, .title-brand").forEach((el) => {
+    el.addEventListener("click", registerBeastTap);
+  });
   var CPU_DIFFICULTY_KEY = "wcw-cpu-difficulty";
   var cpuDifficultyId2 = "knight";
   try {
