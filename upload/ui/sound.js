@@ -15,7 +15,7 @@ import { onUIEvent } from './events.js';
 const STORAGE_KEY = 'wcw_audio_settings_v1';
 
 const DEFAULT_BGM_SRC = 'audio/Haunted Castle Waltz.mp3';
-const BOSS_BGM_SRC = 'audio/boss_battle.mp3'; // Metamore Beast only (synthesized, 140 BPM, D minor)
+const BOSS_BGM_SRC = 'audio/boss_battle.mp3'; // Metamore Beast only (user-provided track: Metamorph_Beast_Annihilation, 60s)
 
 /**
  * Scene BGM manifest.
